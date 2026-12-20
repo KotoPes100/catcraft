@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Catcraft</title>
+<link rel="icon" href="textures/glass.png" type="image/png">  
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=none">
+   
+<style>
+*{ -webkit-tap-highlight-color: transparent; color: #003; text-align: center;}
+body{margin:0;overflow:hidden;background:#87ceeb; color: #003;}
+#container{position:absolute;width:100vw;height:100vh;}
+button{
+user-select: none;
+position:absolute;
+background:rgba(0,180,255,0.4);
+backdrop-filter: blur(2px) saturate(110%) !important;
+-webkit-backdrop-filter: blur(2px) saturate(110%) !important;
+border:1px solid deepskyblue;
+font-size:30px;
+width:70px;
+height:70px;
+bottom:20px;
+}
+#leftBtn{left:40px;}
+#rightBtn{left:180px;}
+#upBtn{left:110px;bottom:90px;}
+#downBtn{left:110px;}
+#jumpBtn{right:65px;bottom:110px;}
+#btnC{right:100px;bottom:180px;}
+#btnB {
+  right: 30px; 
+  bottom: 180px;
+}
+
+#posPan{
+top:10px;
+left:10px;
+position:absolute;
+background:rgba(0,180,255,0.4);
+backdrop-filter: blur(2px) saturate(110%) !important;
+-webkit-backdrop-filter: blur(2px) saturate(110%) !important;
+border:1px solid deepskyblue;
+font-size:30px;
+}
+#hotbar{
+position:absolute;
+bottom:20px;
+left:50%;
+transform:translateX(-50%);
+display:flex;
+gap:2px;
+padding:4px;
+z-index: 25;
+}
+.slot{
+width:64px;
+height:64px;
+background:rgba(0,180,255,0.4);
+backdrop-filter: blur(2px) saturate(110%) !important;
+-webkit-backdrop-filter: blur(2px) saturate(110%) !important;
+border:1px solid deepskyblue;
+background-size:cover;
+background-position:center;
+image-rendering:pixelated;
+box-sizing:border-box;
+}
+.slot.selected{border:4px solid deepskyblue;}
+.slot{position:relative;}
+.slot .cnt{position:absolute;right:0;bottom:0;padding:0 3px;background:rgba(0,180,0,.72);color:#fff;font:bold 12px monospace;text-shadow:1px 1px #000;pointer-events:none;}
+#plus{
+position:fixed;
+top:50%;
+left:50%;
+transform:translate(-50%,-50%);
+font-size:42px;
+  color: #069;
+font-family:sans-serif;
+}
+#invBtn {
+  width: 64px;
+  height: 64px;
+  position: static;
+  font-size: 24px;
+  line-height: 64px;
+  text-align: center;
+  padding: 0;
+  border: 1px solid deepskyblue;
+  background: rgba(0, 180, 255, 0.4);
+  backdrop-filter: blur(2px) saturate(110%);
+  -webkit-backdrop-filter: blur(2px) saturate(110%);
+  cursor: pointer;
+}
+
+
+:root {
+  --slot: max(26px, min(64px, calc((100vw - 56px) / 15.8), calc((100vh - 24px) / 9.9)));
+}
+.win {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(0, 50, 100, 0.5);
+  backdrop-filter: blur(8px) saturate(120%);
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
+  border: 1.5px solid deepskyblue;
+  padding: calc(var(--slot) * 0.3);
+  z-index: 100;
+  border-radius: 0;
+  color: #069;
+  box-sizing: border-box;
+  max-width: 100vw;
+  max-height: 100vh;
+}
+.win-cols {
+  display: flex;
+  align-items: stretch;
+  gap: calc(var(--slot) * 0.3);
+  min-height: calc(var(--slot) * 5.6);
+}
+.win-col { display: flex; flex-direction: column; min-width: 0; }
+.win-left {
+  position: relative;
+  flex: none;
+  width: calc(var(--slot) * 4.3 + 14px);
+  border-right: 1px solid rgba(0, 191, 255, 0.45);
+  padding-right: calc(var(--slot) * 0.3);
+}
+.win-title {
+  flex: none;
+  height: calc(var(--slot) * 0.5);
+  line-height: calc(var(--slot) * 0.5);
+  margin-bottom: calc(var(--slot) * 0.12);
+  color: deepskyblue;
+  font-family: sans-serif;
+  font-weight: bold;
+  font-size: max(10px, calc(var(--slot) * 0.3));
+  text-align: center;
+  white-space: nowrap;
+}
+.win-scroll {
+  position: absolute;
+  left: 0;
+  right: calc(var(--slot) * 0.3);
+  top: calc(var(--slot) * 0.62);
+  bottom: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: deepskyblue transparent;
+}
+.win-scroll::-webkit-scrollbar { width: 6px; }
+.win-scroll::-webkit-scrollbar-thumb { background: deepskyblue; }
+.win .slot {
+  width: var(--slot) !important;
+  height: var(--slot) !important;
+  flex: none;
+}
+.inv-grid, .storage-grid {
+  display: grid;
+  gap: calc(var(--slot) * 0.08);
+}
+.inv-grid { grid-template-columns: repeat(4, var(--slot)); }
+.storage-grid { grid-template-columns: repeat(9, var(--slot)); }
+.win-right .win-hotbar { margin-top: auto; padding-top: calc(var(--slot) * 0.2); }
+.win-right .win-gap { height: calc(var(--slot) * 0.2); flex: none; }
+#overlay {
+  display: none;
+  position: fixed;
+  top: 0; left: 0; width: 100vw; height: 100vh;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(4px);
+  z-index: 50;
+}
+#container{
+    width: 100%;
+    height: 100%;
+}
+#joystick{
+position:fixed;
+bottom:20px;
+left:20px;
+width:120px;
+height:120px;
+background:rgba(0,180,255,0.4);
+backdrop-filter: blur(2px) saturate(110%) !important;
+-webkit-backdrop-filter: blur(2px) saturate(110%) !important;
+border:1px solid deepskyblue;
+touch-action:none;
+}
+
+#stick{
+position:absolute;
+width:40px;
+height:40px;
+background: deepskyblue;
+left:40px;
+top:40px;
+}
+@media (max-width: 768px) {
+  button {
+    width: 50px;
+    height: 50px;
+    font-size: 22px !important;
+  }
+#jumpBtn { right: 45px !important; bottom: 65px !important; width: 55px !important; height: 55px !important; font-size: 26px !important; }
+#btnC { right: 70px !important; bottom: 120px !important; width: 50px !important; height: 50px !important; font-size: 22px !important; }
+#btnB { right: 20px !important; bottom: 120px !important; width: 50px !important; height: 50px !important; font-size: 22px !important; }
+
+  #joystick {
+    width: 90px !important;
+    height: 90px !important;
+    bottom: 80px !important;
+    left: 12px !important;
+  }
+  #stick {
+    width: 30px !important;
+    height: 30px !important;
+  }
+
+  #hotbar {
+    bottom: 12px !important;
+    gap: 2px !important;
+    padding: 3px !important;
+    z-index: 100;
+  }
+  .slot {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  #invBtn {
+    width: 44px !important;
+    height: 44px !important;
+    font-size: 18px !important;
+    line-height: 44px !important;
+  }
+
+  #posPan {
+    font-size: 18px !important;
+    padding: 2px 6px !important;
+    top: 6px !important;
+    left: 6px !important;
+  }
+
+}
+.chest-grid {
+  display: grid;
+  grid-template-columns: repeat(9, var(--slot));
+  gap: calc(var(--slot) * 0.08);
+}
+#chestModal .win-hotbar {
+  margin-top: calc(var(--slot) * 0.2);
+  padding-top: calc(var(--slot) * 0.2);
+  border-top: 1px solid rgba(0, 191, 255, 0.45);
+}
+
+
+.craft-layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--slot) * 0.4);
+  margin: calc(var(--slot) * 0.1) 0 calc(var(--slot) * 0.2);
+}
+.craft-grid {
+  display: grid;
+  grid-template-columns: repeat(3, var(--slot));
+  gap: calc(var(--slot) * 0.08);
+}
+.craft-arrow { font-size: calc(var(--slot) * 0.5); color: #069; user-select: none; }
+.slot.ready { border: 3px solid #55ff55; }
+
+#invLeftSurvival { display: none; flex-direction: column; flex: 1; min-height: 0; }
+.craft-grid2 { grid-template-columns: repeat(2, var(--slot)); }
+.craft-layout-small { gap: calc(var(--slot) * 0.2); }
+.sub-scroll { position: relative; flex: 1; min-height: 0; }
+.sub-scroll .win-scroll { top: 0; }
+
+
+#vitals {
+  --vit: clamp(13px, calc((100vw - 16px) / 24), 24px);
+  position: fixed;
+  bottom: 96px;
+  left: 50%;
+  transform: translateX(calc(-50% - 33px));   
+  width: min(592px, calc(100vw - 12px));
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 24;
+}
+#vitals .vit-row { display: flex; gap: 1px; }
+#hungerRow, #airRow { flex-direction: row-reverse; }
+#rightVitals { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.vit {
+  position: relative;
+  width: var(--vit);
+  height: var(--vit);
+  filter: drop-shadow(1px 1px 0 rgba(0, 0, 0, 0.55));
+}
+.vit::before, .vit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-position: center; mask-position: center;
+  -webkit-mask-size: contain; mask-size: contain;
+}
+.vit::before { background: rgba(0, 25, 55, 0.6); }
+.vit::after { clip-path: inset(0 calc((1 - var(--f, 0)) * 100%) 0 0); }
+.vit-heart::before, .vit-heart::after { -webkit-mask-image: var(--mask-heart); mask-image: var(--mask-heart); }
+.vit-food::before, .vit-food::after { -webkit-mask-image: var(--mask-food); mask-image: var(--mask-food); }
+.vit-air::before, .vit-air::after { -webkit-mask-image: var(--mask-air); mask-image: var(--mask-air); }
+.vit-heart::after { background: #ff3d3d; }
+.vit-food::after { background: #e0922f; }
+.vit-air::after { background: #8fdcff; }
+#hurtFlash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(255, 0, 0, 0) 45%, rgba(255, 0, 0, 0.55) 100%);
+}
+#hurtFlash.on { animation: hurtFlash 0.5s ease-out; }
+@keyframes hurtFlash { from { opacity: 1; } to { opacity: 0; } }
+@media (max-width: 768px) {
+  #vitals { bottom: 66px; transform: translateX(calc(-50% - 23px)); }
+}
+@media (max-width: 480px) {
+  #vitals { transform: translateX(-50%); }
+}
+
+
+#recipeList, .recipe-list { display: flex; flex-direction: column; gap: calc(var(--slot) * 0.1); padding: 1px; }
+.recipe {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--slot) * 0.12);
+  padding: calc(var(--slot) * 0.1);
+  background: rgba(0, 180, 255, 0.18);
+  border: 1px solid deepskyblue;
+  cursor: pointer;
+  user-select: none;
+}
+.recipe:hover, .recipe:active { background: rgba(0, 180, 255, 0.4); }
+.mini-grid { display: grid; gap: 1px; }
+.mini {
+  width: calc(var(--slot) * 0.36);
+  height: calc(var(--slot) * 0.36);
+  background-color: rgba(0, 0, 0, 0.25);
+  background-size: cover;
+  background-position: center;
+  image-rendering: pixelated;
+  border: 1px solid rgba(0, 191, 255, 0.4);
+  box-sizing: border-box;
+}
+.mini.recipe-result {
+  width: calc(var(--slot) * 0.72);
+  height: calc(var(--slot) * 0.72);
+  border: 2px solid #55ff55;
+}
+.recipe-arrow { color: deepskyblue; font-size: calc(var(--slot) * 0.4); }
+
+
+
+button,
+.slot,
+#posPan,
+#inventoryModal,
+#chestModal,
+#craftingModal,
+#stick,
+#invBtn,
+#loadingBar,
+.chatMsg,
+#chatInput {
+  border-radius: 0 !important;
+  clip-path: polygon(
+    0 4px, 2px 4px, 2px 2px, 4px 2px, 4px 0,
+    calc(100% - 4px) 0, calc(100% - 4px) 2px,
+    calc(100% - 2px) 2px, calc(100% - 2px) 4px, 100% 4px,
+    100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px),
+    calc(100% - 2px) calc(100% - 2px),
+    calc(100% - 4px) calc(100% - 2px),
+    calc(100% - 4px) 100%,
+    4px 100%, 4px calc(100% - 2px),
+    2px calc(100% - 2px), 2px calc(100% - 4px),
+    0 calc(100% - 4px)
+  );
+}
+
+
+#joystick {
+  border-radius: 0 !important;
+  clip-path: polygon(
+    0 8px, 4px 8px, 4px 4px, 8px 4px, 8px 0,
+    calc(100% - 8px) 0, calc(100% - 8px) 4px,
+    calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px,
+    100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 4px),
+    calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 8px) 100%,
+    8px 100%, 8px calc(100% - 4px),
+    4px calc(100% - 4px), 4px calc(100% - 8px),
+    0 calc(100% - 8px)
+  );
+}
+
+#loadingScreen {
+  position: fixed;
+  inset: 0;
+
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  background-image: url("wallpaper.png");
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.6s ease;
+  opacity: 1;
+}
+
+#loadingScreen.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#loadingContent {
+  text-align: center;
+  font-family: monospace;
+  color: #003;
+  user-select: none;
+}
+
+#loadingContent h1 {
+  margin: 0 0 24px 0;
+  font-size: 42px;
+  letter-spacing: 8px;
+  animation: loadingPulse 1.6s ease-in-out infinite;
+}
+
+
+#loadingBar {
+  width: 260px;
+  height: 18px;
+  margin: 0 auto 12px auto;
+  border: 2px solid #003;
+  background: rgba(255,255,255,0.35);
+  padding: 0;
+  overflow: hidden;
+}
+
+#loadingProgress {
+  width: 0%;
+  height: 100%;
+  background-image: url('textures/log.png');
+  background-size: 32px 32px;
+  transition: width 0.25s ease;
+}
+
+@keyframes loadingStripes {
+  from { background-position: 0 0; }
+  to   { background-position: 17px 0; }
+}
+
+#loadingText {
+  font-size: 13px;
+  letter-spacing: 2px;
+  opacity: 0.75;
+}
+
+@media (max-width: 768px) {
+  #loadingContent h1 { font-size: 30px; letter-spacing: 5px; }
+  #loadingBar       { width: 200px; height: 16px; }
+  #loadingText      { font-size: 11px; }
+}
+
+#chatContainer {
+  position: fixed;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15000;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 500px;
+  width: calc(100% - 20px);
+  pointer-events: none;
+}
+
+#chatMessages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+  pointer-events: none;
+  font-family: monospace;
+  font-size: 13px;
+}
+
+.chatMsg {
+    backdrop-filter: blur(2px) saturate(110%) !important;
+-webkit-backdrop-filter: blur(2px) saturate(110%) !important;
+  background: #0035;
+  color: #e0e0e0;
+  padding: 4px 10px;
+  border-left: 3px solid deepskyblue;
+  text-align: left;
+  word-wrap: break-word;
+  align-self: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
+  animation: chatFadeIn 0.2s ease;
+}
+
+.chatMsg.error   { border-left-color: #ff5555; color: #ffb0b0; }
+.chatMsg.success { border-left-color: #55ff55; color: #b0ffb0; }
+.chatMsg.cmd     { border-left-color: #87ceeb; color: #87ceeb; font-weight: bold; }
+
+@keyframes chatFadeIn {
+  from { opacity: 0; transform: translateY(-5px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+#chatInputContainer {
+  display: none;
+  pointer-events: auto;
+}
+#chatInputContainer.visible { display: block; }
+
+#chatInput {
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid deepskyblue;
+  background: rgba(0, 0, 0, 0.75);
+  color: white;
+  font-family: monospace;
+  font-size: 15px;
+  box-sizing: border-box;
+  outline: none;
+  text-align: left;
+}
+#chatInput::placeholder { color: rgba(255, 255, 255, 0.4); }
+
+#chatToggleBtn {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 50px;
+  height: 50px;
+  font-size: 22px;
+  z-index: 20000;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+@media (max-width: 768px) {
+  #chatContainer { top: 55px; }
+  #chatMessages  { font-size: 11px; max-height: 200px; }
+  #chatInput     { padding: 8px 10px; font-size: 14px; }
+  #chatToggleBtn { width: 44px; height: 44px; font-size: 20px; top: 6px; }
+}
+</style>
+</head>
+<body>
+    <div id="loadingScreen">
+  <div id="loadingContent">
+    <h1 style="font-family: 'Times New Roman';">CATCRAFT</h1>
+    <div id="loadingBar">
+      <div id="loadingProgress"></div>
+    </div>
+    <div id="loadingText">=^•~•^=</div>
+  </div>
+</div>
+
+<div id="container"></div>
+<div id="posPan"></div>
+<button id="fullscreenBtn" style="position:fixed;top:10px;right:10px;z-index:20000; width: 50px; height: 50px; font-size: 20px; scale: 50%;">⛶</button>
+<button id="pauseBtn" style="position:fixed;top:70px;right:10px;z-index:20000; width: 50px; height: 50px; font-size: 20px;">≡</button>
+<div id="joystick">
+  <div id="stick"></div>
+</div>
+<button id="jumpBtn">⬆</button>
+<button id="btnC">⚔</button>
+<button id="btnB">⛏</button>
+<div id="plus">⊹</div>
+<div id="overlay" onclick="closeAllModals()"></div>
+<div id="vitals">
+  <div id="hpRow" class="vit-row"></div>
+  <div id="rightVitals">
+    <div id="airRow" class="vit-row"></div>
+    <div id="hungerRow" class="vit-row"></div>
+  </div>
+</div>
+<div id="hurtFlash"></div>
+<div id="hotbar"></div>
+<div id="inventoryModal" class="win">
+  <div class="win-cols">
+    <div class="win-col win-left">
+      <div id="invLeftCreative">
+        <div class="win-title">~OBJECTS~</div>
+        <div class="win-scroll"><div class="inv-grid" id="invGrid"></div></div>
+      </div>
+      <div id="invLeftSurvival">
+        <div class="win-title">~CRAFTING~</div>
+        <div class="craft-layout craft-layout-small">
+          <div class="craft-grid craft-grid2" id="craft2Grid"></div>
+          <div class="craft-arrow">➜</div>
+          <div class="slot" id="craft2Result"></div>
+        </div>
+        <div class="win-title">~RECIPES~</div>
+        <div class="sub-scroll"><div class="win-scroll"><div id="recipeList2" class="recipe-list"></div></div></div>
+      </div>
+    </div>
+    <div class="win-col win-right">
+      <div class="win-title">~INVENTORY~</div>
+      <div class="storage-grid" id="storageGrid"></div>
+      <div class="storage-grid win-hotbar" id="invHotbarGrid"></div>
+    </div>
+  </div>
+</div>
+  <div id="chestModal" class="win" style="display:none;">
+    <div class="win-title">~BOX~</div>
+    <div class="chest-grid" id="chestGrid"></div>
+    <div class="storage-grid win-hotbar" id="chestHotbarGrid"></div>
+</div>
+<div id="craftingModal" class="win" style="display:none;">
+  <div class="win-cols">
+    <div class="win-col win-left">
+      <div class="win-title">~RECIPES~</div>
+      <div class="win-scroll"><div id="recipeList"></div></div>
+    </div>
+    <div class="win-col win-right">
+      <div class="win-title">~CRAFTING~</div>
+      <div class="craft-layout">
+        <div class="craft-grid" id="craftGrid"></div>
+        <div class="craft-arrow">➜</div>
+        <div class="slot" id="craftResult"></div>
+      </div>
+      <div class="win-title">~INVENTORY~</div>
+      <div class="storage-grid" id="craftStorageGrid"></div>
+      <div class="storage-grid win-hotbar" id="craftHotbarGrid"></div>
+    </div>
+  </div>
+</div>
+<div id="pauseOverlay" style="display:none; position:fixed; inset:0; z-index:14000; background:rgba(0,20,50,0.65); align-items:center; justify-content:center; cursor:pointer;">
+<button onclick="noSound()" id="soundBtn" style="position:fixed;top:10px;right:70px;z-index:20000; width: 50px; height: 50px; font-size: 20px;">🔈</button>
+  <div style="text-align:center; font-family:monospace; color:#cfe8ff; user-select:none; -webkit-user-select:none; pointer-events:none;">
+    <div style="font-size:24px; letter-spacing:6px; margin-top:14px; font-weight:bold;">PAUSED</div>
+    <button id="exitBtn" onclick="event.stopPropagation(); parent.postMessage({type:'catcraft-exit'}, '*');" style="position:static; width:auto; height:auto; min-width:180px; padding:12px 20px; margin-top:24px; font-size:16px; font-family:monospace; pointer-events:auto; cursor:pointer;">Exit to menu</button>
+  </div>
+</div>
+
+
+<div id="chatContainer">
+  <div id="chatMessages"></div>
+  <div id="chatInputContainer">
+    <input id="chatInput" type="text" placeholder="Enter the command, /help..." autocomplete="off" />
+  </div>
+</div>
+<button id="chatToggleBtn" title="Chat (T or /)">💬</button>
+<script src="three.js"></script>
+<script src="world.js"></script>
+<script src="chat.js"></script>
+</body>
+</html>
