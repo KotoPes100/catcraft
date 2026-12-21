@@ -208,7 +208,7 @@ function showScreenshotPreview(dataURL, filename) {
       addChatMessage("  /clear                   — clear hotbar", "success");
       addChatMessage("  /spawn <fox|cat|fish> [count]", "success");
       addChatMessage("  /kill [fox|cat|fish]     — remove nearby mobs", "success");
-      addChatMessage("  /gamemode <survival|creative> — game mode (alias /gm)", "success");
+      addChatMessage("  /gamemode <survival|creative> — game mode", "success");
       addChatMessage("  /hunger [on|off]         — hunger system", "success");
       addChatMessage("  /winter [auto|on|off]    — season (auto: Dec, Jan, Feb only)", "success");
       addChatMessage("  /winter speed <sec>      — seconds to full snow cover", "success");
@@ -393,7 +393,7 @@ if (name === "/time") {
       const mode = modes[arg];
       if (!mode) return addChatMessage("Usage: /gamemode <survival|creative>", "error");
       setGameMode(mode);
-      addChatMessage(mode === "creative" ? "Game mode: creative (blocks break in 0.1s)" : "Game mode: survival", "success");
+      addChatMessage(mode === "creative" ? "Game mode: creative" : "Game mode: survival", "success");
       return;
     }
 
