@@ -127,12 +127,35 @@ button, input, select, #panel, .world {
   #panel h1{ font-size:26px; letter-spacing:5px; }
   .mbtn{ padding:6px 9px; font-size:14px; }
 }
+
+/* Scale the world-selection panel down on phones. */
+@media (max-width: 600px) {
+  #panel { transform: scale(0.9); transform-origin: center center; }
+}
+@media (max-width: 400px) {
+  #panel { transform: scale(.8); }
+}
+@media (max-height: 650px) {
+  #panel { transform: scale(.6); }
+}
+#nickBox{
+  position:fixed; right:12px; top:50%; transform:translateY(-50%);
+  width:170px; height:44px; padding:0 10px;
+  border:1px solid deepskyblue; background:rgba(0,50,100,0.75);
+  font-family:monospace; font-size:16px; outline:none; color:#fff;
+}
+#nickBox::placeholder{ color:rgba(255,255,255,.55); }
+/* на вертикальном экране справа нет места */
+@media (orientation: portrait) and (max-width: 900px) {
+  #nickBox{ right:auto; left:50%; top:10px; transform:translateX(-50%); }
+}
 </style>
 </head>
 <body>
 <iframe src="about:blank" frameborder="0" id="container"></iframe>
 
 <div id="menu">
+  <input id="nickBox" type="text" maxlength="16" placeholder="Nickname" autocomplete="off">
   <div id="panel">
     <h1>CATCRAFT</h1>
     <h2>SELECT WORLD</h2>
@@ -177,6 +200,12 @@ button, input, select, #panel, .world {
   const confirmText = document.getElementById("confirmText");
   const importBtn = document.getElementById("importBtn");
   const importFile = document.getElementById("importFile");
+
+  const nickInput = document.getElementById("nickBox");
+  try { nickInput.value = localStorage.getItem("catcraft_nick") || ""; } catch (e) {}
+  nickInput.addEventListener("input", () => {
+    try { localStorage.setItem("catcraft_nick", nickInput.value.trim()); } catch (e) {}
+  });
 
   let worlds = [];
   let currentId = null;
@@ -414,7 +443,8 @@ button, input, select, #panel, .world {
     saveWorlds();
     try { localStorage.setItem(LS_LAST, id); } catch (e) {}
     currentId = id;
-    frame.src = "game.html?world=" + encodeURIComponent(id) + "&seed=" + encodeURIComponent(w.seed) + "&mode=" + (w.mode === "creative" ? "creative" : "survival");
+    frame.src = "game.html?world=" + encodeURIComponent(id) + "&seed=" + encodeURIComponent(w.seed) + "&mode=" + (w.mode === "creative" ? "creative" : "survival") +
+      "&playerN=" + encodeURIComponent(nickInput.value.trim() || "Player");
     menu.classList.add("hidden");
   }
 
@@ -506,5 +536,79 @@ button, input, select, #panel, .world {
   render();
 })();
 </script>
+
+<!-- Catcraft fullscreen prompt -->
+<div id="fullscreenHint" role="status" aria-live="polite">
+  Tap anywhere to enter fullscreen mode
+</div>
+<style>
+  #fullscreenHint {
+    position: fixed;
+    left: 50%;
+    bottom: max(18px, env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 50000;
+    width: max-content;
+    max-width: calc(100vw - 28px);
+    padding: 10px 14px;
+    color: #eaf8ff;
+    background: rgba(0, 35, 70, .88);
+    border: 1px solid deepskyblue;
+    box-shadow: 0 3px 14px rgba(0,0,0,.35);
+    font: 13px/1.35 monospace;
+    text-align: center;
+    pointer-events: none;
+    transition: opacity .2s ease;
+  }
+  #fullscreenHint.hidden { opacity: 0; visibility: hidden; }
+    #fullscreenHint { font-size: 8px; padding: 2px 4px; z-index: 1; }
+</style>
+<script>
+(function () {
+  const hint = document.getElementById("fullscreenHint");
+  let attempted = false;
+
+  function requestFullscreenFromGesture() {
+    if (attempted) return;
+    attempted = true;
+    const root = document.documentElement;
+    const request = root && (root.requestFullscreen ||
+      root.webkitRequestFullscreen || root.msRequestFullscreen);
+
+    if (!request) {
+      hint.textContent = "Fullscreen mode is not supported by this browser";
+      return;
+    }
+
+    try {
+      const result = request.call(root);
+      hint.classList.add("hidden");
+      if (result && typeof result.catch === "function") {
+        result.catch(function () {
+          attempted = false;
+          hint.classList.remove("hidden");
+          hint.textContent = "Tap again to enter fullscreen mode";
+        });
+      }
+    } catch (error) {
+      attempted = false;
+      hint.textContent = "Tap again to enter fullscreen mode";
+    }
+  }
+
+  // Capture the first click before the clicked control handles it.
+  // The click is not cancelled, so game/menu controls still work.
+  document.addEventListener("click", requestFullscreenFromGesture, {
+    capture: true,
+    once: true
+  });
+
+  document.addEventListener("fullscreenchange", function () {
+    if (document.fullscreenElement) hint.classList.add("hidden");
+  });
+})();
+</script>
+<!-- End Catcraft fullscreen prompt -->
+
 </body>
 </html>
