@@ -1,8 +1,6 @@
 # 🐱 Catcraft
 
-**A block-based game with a world waiting to be explored.**
-
-Catcraft is a voxel sandbox game where you can explore a world made of blocks, gather resources, build structures, craft items, and interact with the environment.
+Catcraft is a voxel game where you can explore a world made of blocks, gather resources, build structures, craft items, and interact with the environment.
 
 The project is currently in its **Version 1.0.0** stage. This is only the beginning of Catcraft — the game is still under development, and many new features, mechanics, and improvements are planned for the future.
 
