@@ -537,7 +537,6 @@ button, input, select, #panel, .world {
 })();
 </script>
 
-<!-- Catcraft fullscreen prompt -->
 <div id="fullscreenHint" role="status" aria-live="polite">
   Tap anywhere to enter fullscreen mode
 </div>
@@ -596,9 +595,7 @@ button, input, select, #panel, .world {
     }
   }
 
-  // Capture the first click before the clicked control handles it.
-  // The click is not cancelled, so game/menu controls still work.
-  document.addEventListener("click", requestFullscreenFromGesture, {
+      document.addEventListener("click", requestFullscreenFromGesture, {
     capture: true,
     once: true
   });
@@ -608,7 +605,6 @@ button, input, select, #panel, .world {
   });
 })();
 </script>
-<!-- End Catcraft fullscreen prompt -->
 
 </body>
 </html>
