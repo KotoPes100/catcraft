@@ -5,6 +5,7 @@
 <title>Catcraft</title>
 <link rel="icon" href="textures/glass.png" type="image/png">  
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=none">
+   
 <style>
 *{ -webkit-tap-highlight-color: transparent; color: #003; text-align: center;}
 body{margin:0;overflow:hidden;background:#87ceeb; color: #003;}
@@ -327,7 +328,7 @@ top:40px;
   pointer-events: none;
   z-index: 30;
   opacity: 0;
-  background: radial-gradient(ellipse at center, rgba(255, 0, 0, 0) 45%, rgba(255, 0, 0, 0.55) 100%);
+  background: rgba(255, 0, 0, 0.18);
 }
 #hurtFlash.on { animation: hurtFlash 0.5s ease-out; }
 @keyframes hurtFlash { from { opacity: 1; } to { opacity: 0; } }
@@ -577,6 +578,43 @@ button,
   #chatInput     { padding: 8px 10px; font-size: 14px; }
   #chatToggleBtn { width: 44px; height: 44px; font-size: 20px; top: 6px; }
 }
+
+/* Телефоны: хотбар и индикаторы считаются от одного размера слота.
+   Ширина хотбара = 10 кнопок + 24px отступов. */
+@media (max-width: 768px), (max-height: 500px) {
+  :root { --hs: min(44px, calc((100vw - 36px) / 10), 14vh); }
+
+  #hotbar {
+    width: max-content;
+    bottom: 12px !important;
+    gap: 2px !important;
+    padding: 3px !important;
+  }
+  #hotbar .slot, #hotbar #invBtn {
+    width: var(--hs) !important;
+    height: var(--hs) !important;
+    flex: none;
+  }
+  #hotbar #invBtn {
+    font-size: calc(var(--hs) * 0.4) !important;
+    line-height: var(--hs) !important;
+  }
+  #hotbar .slot .cnt { font-size: max(9px, calc(var(--hs) * 0.25)); }
+
+  /* ровно над 9 слотами, без кнопки инвентаря */
+  #vitals {
+    --vit: calc((var(--hs) * 9 - 4px) / 20);
+    width: calc(var(--hs) * 9 + 22px);
+    bottom: calc(var(--hs) + 24px);
+    transform: translateX(calc(-50% - (var(--hs) + 2px) / 2));
+  }
+}
+
+/* Keep the hotbar behind modal overlays. */
+#hotbar {
+  z-index: 24 !important;
+}
+
 </style>
 </head>
 <body>
@@ -592,7 +630,6 @@ button,
 
 <div id="container"></div>
 <div id="posPan"></div>
-<button id="fullscreenBtn" style="position:fixed;top:10px;right:10px;z-index:20000; width: 50px; height: 50px; font-size: 20px; scale: 50%;">⛶</button>
 <button id="pauseBtn" style="position:fixed;top:70px;right:10px;z-index:20000; width: 50px; height: 50px; font-size: 20px;">≡</button>
 <div id="joystick">
   <div id="stick"></div>
