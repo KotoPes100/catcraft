@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Catcraft</title>
+<link rel="icon" href="textures/glass.png" type="image/png">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=none">
+<style>
+*{ -webkit-tap-highlight-color: transparent; color: #003; text-align: center; box-sizing: border-box; user-select: none; }
+body{margin:0;overflow:hidden;background:#87ceeb; background-size: cover;
+      background-position: center;
+      background-attachment: fixed; background-image: url("wallpaper-winter.jpg"); color: #003;
+      font-family: monospace;}
+#container{position:fixed;top:0;left:0;width:100vw;height:100vh; z-index: 10;}
+
+button{
+user-select: none;
+position:absolute;
+background:rgba(0,180,255,0.4);
+backdrop-filter: blur(2px) saturate(110%) !important;
+-webkit-backdrop-filter: blur(2px) saturate(110%) !important;
+border:1px solid deepskyblue;
+font-size:30px;
+width:70px;
+height:70px;
+bottom:20px;
+}
+
+button, input, select, #panel, .world {
+  border-radius: 0 !important;
+  clip-path: polygon(
+    0 4px, 2px 4px, 2px 2px, 4px 2px, 4px 0,
+    calc(100% - 4px) 0, calc(100% - 4px) 2px,
+    calc(100% - 2px) 2px, calc(100% - 2px) 4px, 100% 4px,
+    100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px),
+    calc(100% - 2px) calc(100% - 2px),
+    calc(100% - 4px) calc(100% - 2px),
+    calc(100% - 4px) 100%,
+    4px 100%, 4px calc(100% - 2px),
+    2px calc(100% - 2px), 2px calc(100% - 4px),
+    0 calc(100% - 4px)
+  );
+}
+
+
+#menu{
+  position:fixed; inset:0; z-index:40000;
+  display:flex; align-items:center; justify-content:center;
+  background: none;
+}
+#menu.hidden{ display:none; }
+
+#panel{
+  width:min(520px, calc(100vw - 20px));
+  max-height:calc(100vh - 20px);
+  display:flex; flex-direction:column; gap:10px;
+  padding:16px;
+  background:rgba(0,50,100,0.55);
+  backdrop-filter:blur(8px) saturate(120%);
+  -webkit-backdrop-filter:blur(8px) saturate(120%);
+  border:1.5px solid deepskyblue;
+  overflow-y: auto;
+}
+#panel h1{
+  margin:0; font-size:34px; letter-spacing:8px; font-family: "Times New Roman";
+}
+#panel h2{
+  margin:0; font-size:14px; letter-spacing:3px; opacity:.8; font-weight:normal;
+}
+
+#worldList{
+  display:flex; flex-direction:column; gap:6px;
+  overflow-y:auto; min-height:60px; max-height:42vh;
+  padding:2px;
+}
+.world{
+  display:flex; align-items:center; gap:6px;
+  background:rgba(0,180,255,0.25);
+  border:1px solid deepskyblue;
+  padding:6px 8px;
+}
+.world .info{ flex:1; min-width:0; cursor:pointer; text-align:left; }
+.world .name{
+  font-size:16px; font-weight:bold; text-align:left;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.world .meta{ font-size:11px; opacity:.75; text-align:left; margin-top:2px; }
+.world.last{ border-width:2px; }
+
+.mbtn{
+  position:static; width:auto; height:auto;
+  min-width:40px; min-height:40px; padding:6px 12px;
+  font-size:15px; font-family:monospace; cursor:pointer;
+}
+.mbtn.big{ min-height:48px; font-size:18px; }
+.mbtn.danger{ background:rgba(255,60,60,0.4); border-color:#f55; }
+.mbtn:active{ background:rgba(0,180,255,0.7); }
+
+#createRow{ display:flex; gap:6px; }
+#createRow input{
+  min-width:0; height:44px; padding:0 10px;
+  border:1px solid deepskyblue; background:rgba(0,0,0,0.55);
+  font-family:monospace; font-size:15px; outline:none; color:#fff;
+}
+#createRow input::placeholder{ color:rgba(255,255,255,.45); }
+#newName{ flex:2; }
+#newSeed{ flex:1; }
+#newMode{
+  flex:1; min-width:0; height:44px; padding:0 6px;
+  border:1px solid deepskyblue; background:rgba(0,0,0,0.55);
+  font-family:monospace; font-size:15px; outline:none; color:#fff;
+}
+#newMode option{ color:#003; }
+#createRow input, #createRow input:focus{ color:#fff; }
+
+#actionRow{ display:flex; gap:6px; }
+#createBtn{ flex:2; }
+#importBtn{ flex:1; }
+
+#confirmBox{
+  display:none; gap:8px; align-items:center; justify-content:center; flex-wrap:wrap;
+  padding:8px; border:1px solid #f55; background:rgba(120,0,0,0.35);
+}
+#confirmBox.show{ display:flex; }
+#confirmText{ font-size:14px; width:100%; }
+
+@media (max-width: 768px) {
+  #panel h1{ font-size:26px; letter-spacing:5px; }
+  .mbtn{ padding:6px 9px; font-size:14px; }
+}
+
+/* Scale the world-selection panel down on phones. */
+@media (max-width: 600px) {
+  #panel { transform: scale(0.9); transform-origin: center center; }
+}
+@media (max-width: 400px) {
+  #panel { transform: scale(.8); }
+}
+@media (max-height: 450px) {
+  #panel { transform: scale(.6); }
+}
+#nickBox{
+  position:fixed; right:12px; top:50%; transform:translateY(-50%);
+  width:170px; height:44px; padding:0 10px;
+  border:1px solid deepskyblue; background:rgba(0,50,100,0.75);
+  font-family:monospace; font-size:16px; outline:none; color:#fff;
+}
+#nickBox::placeholder{ color:rgba(255,255,255,.55); }
+/* на вертикальном экране справа нет места */
+@media (orientation: portrait) and (max-width: 900px) {
+  #nickBox{ right:auto; left:50%; top:10px; transform:translateX(-50%); }
+}
+</style>
+</head>
+<body>
+<iframe src="about:blank" frameborder="0" id="container"></iframe>
+
+<div id="menu">
+  <input id="nickBox" type="text" maxlength="16" placeholder="Nickname" autocomplete="off">
+  <div id="panel">
+    <h1>CATCRAFT</h1>
+    <h2>SELECT WORLD</h2>
+    <div id="worldList"></div>
+    <div id="confirmBox">
+      <div id="confirmText"></div>
+      <button class="mbtn danger" id="confirmYes">Delete</button>
+      <button class="mbtn" id="confirmNo">Cancel</button>
+    </div>
+    <h2>NEW WORLD</h2>
+    <div id="createRow">
+      <input id="newName" type="text" maxlength="30" placeholder="World name" autocomplete="off">
+      <input id="newSeed" type="text" maxlength="20" placeholder="Seed (random)" autocomplete="off">
+      <select id="newMode" title="Game mode">
+        <option value="survival">Survival</option>
+        <option value="creative">Creative</option>
+      </select>
+    </div>
+    <div id="actionRow">
+      <button class="mbtn big" id="createBtn">Create world</button>
+      <button class="mbtn big" id="importBtn">Import .ccw</button>
+    </div>
+    <input type="file" id="importFile" accept=".ccw,application/json" style="display:none">
+  </div>
+</div>
+
+<button style="position: fixed; right: -80px; bottom: -10px; scale: 30%; width: 300px; z-index: 1;">v.1.1.0</button>
+
+<script>
+(function () {
+  const LS_KEY = "catcraft_worlds";
+  const LS_LAST = "catcraft_last_world";
+  const DEFAULT_SEED = 67;
+
+  const frame = document.getElementById("container");
+  const menu = document.getElementById("menu");
+  const listEl = document.getElementById("worldList");
+  const nameInput = document.getElementById("newName");
+  const seedInput = document.getElementById("newSeed");
+  const modeSelect = document.getElementById("newMode");
+  const confirmBox = document.getElementById("confirmBox");
+  const confirmText = document.getElementById("confirmText");
+  const importBtn = document.getElementById("importBtn");
+  const importFile = document.getElementById("importFile");
+
+  const nickInput = document.getElementById("nickBox");
+  try { nickInput.value = localStorage.getItem("catcraft_nick") || ""; } catch (e) {}
+  nickInput.addEventListener("input", () => {
+    try { localStorage.setItem("catcraft_nick", nickInput.value.trim()); } catch (e) {}
+  });
+
+  let worlds = [];
+  let currentId = null;
+  let pendingDelete = null;
+
+  
+  function loadWorlds() {
+    try { worlds = JSON.parse(localStorage.getItem(LS_KEY)) || []; } catch (e) { worlds = []; }
+    if (!Array.isArray(worlds)) worlds = [];
+    if (!worlds.some(w => w.id === "default")) {
+      worlds.unshift({ id: "default", name: "World 1", seed: DEFAULT_SEED,
+                       created: Date.now(), lastPlayed: 0 });
+    }
+  }
+  function saveWorlds() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(worlds)); } catch (e) {}
+  }
+
+  
+  function seedFromText(t) {
+    t = (t || "").trim();
+    if (t === "") return Math.floor(Math.random() * 100000);
+    if (/^-?\d+$/.test(t)) return Math.max(-99999, Math.min(99999, parseInt(t, 10)));
+    let h = 0;
+    for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
+    return Math.abs(h) % 100000;
+  }
+  function newId() {
+    return "w" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function fmtDate(ts) {
+    if (!ts) return "never played";
+    const d = new Date(ts);
+    return d.toLocaleDateString() + " " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  function slotKey(id) { return id === "default" ? "autosave" : "autosave:" + id; }
+
+  
+  function withDB(cb) {
+    const req = indexedDB.open("CatcraftDB");
+    req.onupgradeneeded = e => {
+      const d = e.target.result;
+      if (!d.objectStoreNames.contains("savegame")) d.createObjectStore("savegame");
+    };
+    req.onsuccess = e => cb(e.target.result);
+    req.onerror = () => cb(null);
+  }
+  function deleteSave(id) {
+    withDB(d => {
+      if (!d) return;
+      try {
+        const tx = d.transaction(["savegame"], "readwrite");
+        tx.objectStore("savegame").delete(slotKey(id));
+        tx.oncomplete = () => d.close();
+      } catch (e) { d.close(); }
+    });
+  }
+
+  
+  async function serializeSave(val) {
+    if (val === undefined) return { type: "none", data: null };
+    if (val === null) return { type: "null", data: null };
+    if (typeof val === "string") return { type: "string", data: val };
+    if (typeof val === "number" || typeof val === "boolean") return { type: "json", data: val };
+    if (val instanceof Blob) {
+      const text = await val.text();
+      return { type: "blob-text", data: text, mime: val.type || "application/json" };
+    }
+    if (val instanceof ArrayBuffer) {
+      return { type: "arraybuffer", data: Array.from(new Uint8Array(val)) };
+    }
+    try { return { type: "json", data: JSON.parse(JSON.stringify(val)) }; }
+    catch (e) { return { type: "string", data: String(val) }; }
+  }
+  function deserializeSave(s) {
+    if (!s || typeof s !== "object") return undefined;
+    switch (s.type) {
+      case "none": return undefined;
+      case "null": return null;
+      case "string": return s.data;
+      case "blob-text": return new Blob([s.data], { type: s.mime || "application/json" });
+      case "arraybuffer": return new Uint8Array(s.data).buffer;
+      case "json": return s.data;
+      default: return s.data;
+    }
+  }
+
+  
+  function exportWorld(id) {
+    const w = worlds.find(x => x.id === id);
+    if (!w) return;
+    withDB(d => {
+      if (!d) { alert("Cannot access the save database."); return; }
+      let saveVal;
+      try {
+        const tx = d.transaction(["savegame"], "readonly");
+        const req = tx.objectStore("savegame").get(slotKey(id));
+        req.onsuccess = async () => {
+          saveVal = req.result;
+          const serialized = await serializeSave(saveVal);
+          const payload = {
+            format: "catcraft-world",
+            formatVersion: 1,
+            exportedAt: Date.now(),
+            world: {
+              name: w.name,
+              seed: w.seed,
+              mode: w.mode || "survival",
+              created: w.created,
+              lastPlayed: w.lastPlayed
+            },
+            save: serialized
+          };
+          const json = JSON.stringify(payload, null, 2);
+          const blob = new Blob([json], { type: "application/json" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          const safeName = (w.name || "world").replace(/[^\w\-.]+/g, "_").slice(0, 40) || "world";
+          a.href = url;
+          a.download = safeName + ".ccw";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          d.close();
+        };
+        req.onerror = () => { d.close(); alert("Failed to read save data."); };
+      } catch (e) { d.close(); alert("Export failed."); }
+    });
+  }
+
+  
+  async function importWorld(file) {
+    let text;
+    try { text = await file.text(); }
+    catch (e) { alert("Failed to read the file."); return; }
+
+    let data;
+    try { data = JSON.parse(text); }
+    catch (e) { alert("Invalid .ccw file (not valid JSON)."); return; }
+
+    if (!data || typeof data !== "object" || data.format !== "catcraft-world") {
+      alert("This is not a Catcraft world file (.ccw).");
+      return;
+    }
+    const meta = data.world || {};
+    if (typeof meta !== "object") { alert("Invalid .ccw file: missing world info."); return; }
+
+    const name = String(meta.name || "Imported world").slice(0, 30);
+    let seed = Number.isFinite(meta.seed) ? meta.seed : seedFromText("");
+    seed = Math.max(-99999, Math.min(99999, Math.round(seed)));
+
+    const w = {
+      id: newId(),
+      name: name,
+      seed: seed,
+      mode: meta.mode === "creative" ? "creative" : "survival",
+      created: Date.now(),
+      lastPlayed: 0
+    };
+    worlds.push(w);
+    saveWorlds();
+    const saveData = deserializeSave(data.save);
+    if (saveData !== undefined) {
+      await new Promise(resolve => {
+        withDB(d => {
+          if (!d) { resolve(); return; }
+          try {
+            const tx = d.transaction(["savegame"], "readwrite");
+            tx.objectStore("savegame").put(saveData, slotKey(w.id));
+            tx.oncomplete = () => { d.close(); resolve(); };
+            tx.onerror = () => { d.close(); resolve(); };
+          } catch (e) { d.close(); resolve(); }
+        });
+      });
+    }
+    render();
+  }
+
+  
+  function render() {
+    listEl.innerHTML = "";
+    const last = localStorage.getItem(LS_LAST);
+    const sorted = worlds.slice().sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+    sorted.forEach(w => {
+      const row = document.createElement("div");
+      row.className = "world";
+
+      const info = document.createElement("div");
+      info.className = "info";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = w.name;
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = "Seed " + w.seed + " · " + (w.mode === "creative" ? "Creative" : "Survival") + " · " + fmtDate(w.lastPlayed);
+      info.append(name, meta);
+      info.onclick = () => play(w.id);
+
+      const playB = document.createElement("button");
+      playB.className = "mbtn";
+      playB.textContent = "▶";
+      playB.title = "Play";
+      playB.onclick = () => play(w.id);
+
+      const expB = document.createElement("button");
+      expB.className = "mbtn";
+      expB.textContent = "⤓";
+      expB.title = "Export .ccw";
+      expB.onclick = (ev) => { ev.stopPropagation(); exportWorld(w.id); };
+
+      const renB = document.createElement("button");
+      renB.className = "mbtn";
+      renB.textContent = "✎";
+      renB.title = "Rename";
+      renB.onclick = () => rename(w.id);
+
+      const delB = document.createElement("button");
+      delB.className = "mbtn danger";
+      delB.textContent = "⌫";
+      delB.title = "Delete";
+      delB.onclick = () => askDelete(w.id);
+
+      row.append(info, playB, expB, renB, delB);
+      listEl.appendChild(row);
+    });
+  }
+
+  
+  function play(id) {
+    const w = worlds.find(x => x.id === id);
+    if (!w) return;
+    hideConfirm();
+    w.lastPlayed = Date.now();
+    saveWorlds();
+    try { localStorage.setItem(LS_LAST, id); } catch (e) {}
+    currentId = id;
+    frame.src = "game.html?world=" + encodeURIComponent(id) + "&seed=" + encodeURIComponent(w.seed) + "&mode=" + (w.mode === "creative" ? "creative" : "survival") +
+      "&playerN=" + encodeURIComponent(nickInput.value.trim() || "Player");
+    menu.classList.add("hidden");
+  }
+
+  function create() {
+    const name = nameInput.value.trim() || ("World " + (worlds.length + 1));
+    const w = { id: newId(), name: name, seed: seedFromText(seedInput.value),
+                mode: modeSelect.value === "creative" ? "creative" : "survival",
+                created: Date.now(), lastPlayed: 0 };
+    worlds.push(w);
+    saveWorlds();
+    nameInput.value = "";
+    seedInput.value = "";
+    play(w.id);
+  }
+
+  function rename(id) {
+    const w = worlds.find(x => x.id === id);
+    if (!w) return;
+    const n = prompt("World name:", w.name);
+    if (n === null) return;
+    w.name = n.trim().slice(0, 30) || w.name;
+    saveWorlds();
+    render();
+  }
+
+  function askDelete(id) {
+    const w = worlds.find(x => x.id === id);
+    if (!w) return;
+    pendingDelete = id;
+    confirmText.textContent = "Delete “" + w.name + "”? Its save will be lost.";
+    confirmBox.classList.add("show");
+  }
+  function hideConfirm() { pendingDelete = null; confirmBox.classList.remove("show"); }
+
+  document.getElementById("confirmYes").onclick = () => {
+    if (!pendingDelete) return;
+    const id = pendingDelete;
+    deleteSave(id);
+    if (id === "default") {
+      const w = worlds.find(x => x.id === "default");
+      if (w) w.lastPlayed = 0;
+    } else {
+      worlds = worlds.filter(x => x.id !== id);
+    }
+    saveWorlds();
+    hideConfirm();
+    render();
+  };
+  document.getElementById("confirmNo").onclick = hideConfirm;
+  document.getElementById("createBtn").onclick = create;
+  nameInput.addEventListener("keydown", e => { if (e.key === "Enter") create(); });
+  seedInput.addEventListener("keydown", e => { if (e.key === "Enter") create(); });
+
+  
+  importBtn.onclick = () => { importFile.value = ""; importFile.click(); };
+  importFile.onchange = () => {
+    const f = importFile.files && importFile.files[0];
+    if (f) importWorld(f);
+  };
+
+  
+  function backToMenu() {
+    let done = false;
+    function finish() {
+      if (done) return;
+      done = true;
+      window.removeEventListener("message", onMsg);
+      frame.src = "about:blank";
+      currentId = null;
+      menu.classList.remove("hidden");
+      render();
+    }
+    function onMsg(e) { if (e.data && e.data.type === "catcraft-saved") finish(); }
+    window.addEventListener("message", onMsg);
+    try { frame.contentWindow.postMessage({ type: "catcraft-save" }, "*"); } catch (e) {}
+    setTimeout(finish, 1500);
+  }
+  window.addEventListener("message", e => {
+    if (e.data && e.data.type === "catcraft-exit" && currentId) backToMenu();
+    if (e.data && e.data.type === "catcraft-mode" && currentId) {
+      const w = worlds.find(x => x.id === currentId);
+      if (w) { w.mode = e.data.mode === "creative" ? "creative" : "survival"; saveWorlds(); }
+    }
+  });
+
+  
+  loadWorlds();
+  saveWorlds();
+  render();
+})();
+</script>
+
+<div id="fullscreenHint" role="status" aria-live="polite">
+  Tap anywhere to enter fullscreen mode
+</div>
+<style>
+  #fullscreenHint {
+    position: fixed;
+    left: 50%;
+    bottom: max(18px, env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 50000;
+    width: max-content;
+    max-width: calc(100vw - 28px);
+    padding: 10px 14px;
+    color: #eaf8ff;
+    background: rgba(0, 35, 70, .88);
+    border: 1px solid deepskyblue;
+    box-shadow: 0 3px 14px rgba(0,0,0,.35);
+    font: 13px/1.35 monospace;
+    text-align: center;
+    pointer-events: none;
+    transition: opacity .2s ease;
+  }
+  #fullscreenHint.hidden { opacity: 0; visibility: hidden; }
+    #fullscreenHint { font-size: 8px; padding: 2px 4px; z-index: 1; }
+</style>
+<script>
+(function () {
+  const hint = document.getElementById("fullscreenHint");
+  let attempted = false;
+
+  function requestFullscreenFromGesture() {
+    if (attempted) return;
+    attempted = true;
+    const root = document.documentElement;
+    const request = root && (root.requestFullscreen ||
+      root.webkitRequestFullscreen || root.msRequestFullscreen);
+
+    if (!request) {
+      hint.textContent = "Fullscreen mode is not supported by this browser";
+      return;
+    }
+
+    try {
+      const result = request.call(root);
+      hint.classList.add("hidden");
+      if (result && typeof result.catch === "function") {
+        result.catch(function () {
+          attempted = false;
+          hint.classList.remove("hidden");
+          hint.textContent = "Tap again to enter fullscreen mode";
+        });
+      }
+    } catch (error) {
+      attempted = false;
+      hint.textContent = "Tap again to enter fullscreen mode";
+    }
+  }
+
+      document.addEventListener("click", requestFullscreenFromGesture, {
+    capture: true,
+    once: true
+  });
+
+  document.addEventListener("fullscreenchange", function () {
+    if (document.fullscreenElement) hint.classList.add("hidden");
+  });
+})();
+</script>
+
+</body>
+</html>
