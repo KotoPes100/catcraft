@@ -579,8 +579,6 @@ button,
   #chatToggleBtn { width: 44px; height: 44px; font-size: 20px; top: 6px; }
 }
 
-/* Телефоны: хотбар и индикаторы считаются от одного размера слота.
-   Ширина хотбара = 10 кнопок + 24px отступов. */
 @media (max-width: 768px), (max-height: 500px) {
   :root { --hs: min(44px, calc((100vw - 36px) / 10), 14vh); }
 
@@ -610,7 +608,6 @@ button,
   }
 }
 
-/* Keep the hotbar behind modal overlays. */
 #hotbar {
   z-index: 24 !important;
 }
@@ -714,6 +711,7 @@ button,
 </div>
 <button id="chatToggleBtn" title="Chat (T or /)">💬</button>
 <script src="three.js"></script>
+<script src="blocks.js"></script>
 <script src="world.js"></script>
 <script src="chat.js"></script>
 </body>
