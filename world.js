@@ -789,7 +789,7 @@ float snowHash(vec2 p) {
       float perBlock = snowHash(floor(c2));
       float perTexel = snowHash(floor(c2 * 16.0));
       snowCover = step(perTexel * 0.55 + perBlock * 0.45, snowLevel * ${LEAF_SNOW_MAX.toFixed(2)});
-       верхняя грань: снег «прорастает» отдельными пикселями, пока не закроет всё
+    } else if (vSnowUp > 0.5) {
       float perBlock = snowHash(floor(vSnowPos.xz));
       float perTexel = snowHash(floor(vSnowPos.xz * 16.0));
       float t = perTexel * 0.55 + perBlock * 0.45;
