@@ -423,7 +423,7 @@ button,
   background-size: cover;
   background-position: center;
   background-attachment: fixed;
-  background-image: url("wallpaper.png");
+  background-image: url("wallpaper-winter.jpg");
   z-index: 99999;
   display: flex;
   align-items: center;
@@ -613,6 +613,12 @@ button,
 }
 
 </style>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#00bfff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="./pwa-icon-192.png">
 </head>
 <body>
     <div id="loadingScreen">
@@ -714,5 +720,15 @@ button,
 <script src="blocks.js"></script>
 <script src="world.js"></script>
 <script src="chat.js"></script>
+
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(error => {
+      console.warn("Catcraft offline cache registration failed:", error);
+    });
+  });
+}
+</script>
 </body>
 </html>

@@ -16,6 +16,10 @@ const BUSH_FULL = "blueberry_bush";
 const BUSH_EMPTY = "blueberry_bush_empty";
 const BERRY_GROW_SECONDS = 120;
 const bushRipeAt = new Map();
+const SAPLING_GROW_SECONDS = 120;
+const saplingGrowAt = new Map();
+let saplingClock = 0;
+let saplingCheckTimer = 0;
 let berryClock = 0;
 let berryCheckTimer = 0;
 
@@ -790,6 +794,7 @@ float snowHash(vec2 p) {
       float perTexel = snowHash(floor(c2 * 16.0));
       snowCover = step(perTexel * 0.55 + perBlock * 0.45, snowLevel * ${LEAF_SNOW_MAX.toFixed(2)});
     } else if (vSnowUp > 0.5) {
+      // верхняя грань: снег «прорастает» отдельными пикселями, пока не закроет всё
       float perBlock = snowHash(floor(vSnowPos.xz));
       float perTexel = snowHash(floor(vSnowPos.xz * 16.0));
       float t = perTexel * 0.55 + perBlock * 0.45;
@@ -4121,6 +4126,11 @@ function placeBlock() {
         chests[newKey] = new Array(27).fill("");
     }
 
+    leafDecayQueue.delete(newKey);
+    if (placedType === "leaves") persistentLeaves.add(newKey);
+    else persistentLeaves.delete(newKey);
+    saplingGrowAt.delete(newKey);
+    if (placedType === "sapling") saplingGrowAt.set(newKey, saplingClock + SAPLING_GROW_SECONDS);
     bushRipeAt.delete(newKey);
     if (placedType === BUSH_EMPTY) bushRipeAt.set(newKey, berryClock + BERRY_GROW_SECONDS);
 
@@ -4130,7 +4140,7 @@ function placeBlock() {
     invalidateLightAround(newX, newZ);
     if (chunks[chunkKey]) removeChunkMesh(chunkKey);
     generateChunk(cx, cz);
-    if (partner) rebuildChunkAtBlock(...partner);
+    if (isBed) rebuildChunkAtBlock(headX, headZ);
     scareFoxesAt(newX + 0.5, newY, newZ + 0.5);
     scareCatsAt(newX + 0.5, newY, newZ + 0.5);
     consumeSelectedItem();
@@ -4365,6 +4375,68 @@ function harvestBush(x, y, z) {
   rebuildChunkAtBlock(x, z);
 }
 
+function saplingTreeParts(x, y, z) {
+  const parts = [];
+  for (let i = 0; i < 7; i++) parts.push([x, y + i, z, "log"]);
+  [1, 2, 1, 2, 1, 1].forEach((radius, i) => {
+    const narrow = i % 2 === 0;
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        if ((dx === 0 && dz === 0) || Math.abs(dx) + Math.abs(dz) > (narrow ? 1 : radius + 1)) continue;
+        parts.push([x + dx, y + 1 + i, z + dz, "leaves"]);
+      }
+    }
+  });
+  parts.push([x, y + 7, z, "leaves"]);
+  return parts;
+}
+
+function isCellFree(key) {
+  const placed = placedBlocks.get(key);
+  if (placed) return placed === "air";
+  if (solidBlocks.has(key) || waterBlocksGlobal.has(key)) return false;
+  return !Object.values(blockTypeSets).some((set) => set.has(key));
+}
+
+function growSapling(key) {
+  const [x, y, z] = key.split(",").map(Number);
+  if (!getChunk(x, z)) return false;
+  const soil = blockTypeForDrop(blockKey(x, y - 1, z));
+  if (soil !== "dirt" && soil !== "grass") return false;
+
+  const px = Math.floor(camera.position.x), py = Math.floor(camera.position.y), pz = Math.floor(camera.position.z);
+  for (let i = 0; i < 7; i++) {
+    if (i > 0 && !isCellFree(blockKey(x, y + i, z))) return false;
+    if (px === x && pz === z && Math.abs(py - (y + i)) <= 1) return false;
+  }
+
+  const dirty = new Map();
+  for (const [bx, by, bz, type] of saplingTreeParts(x, y, z)) {
+    const k = blockKey(bx, by, bz);
+    if (k !== key && !isCellFree(k)) continue;
+    if (bx === px && bz === pz && Math.abs(by - py) <= 1) continue;
+    setPlacedBlock(k, type);
+    solidBlocks.add(k);
+    for (const t in blockTypeSets) blockTypeSets[t].delete(k);
+    getBlockTypeSet(type).add(k);
+    dirty.set(Math.floor(bx / chunkSize) + "," + Math.floor(bz / chunkSize), [bx, bz]);
+  }
+  for (const [, [bx, bz]] of dirty) invalidateLightAround(bx, bz);
+  for (const [chunkKey, [bx, bz]] of dirty) if (chunks[chunkKey]) rebuildChunkAtBlock(bx, bz);
+  return true;
+}
+
+function updateSaplings(dtSeconds) {
+  saplingClock += dtSeconds;
+  saplingCheckTimer += dtSeconds;
+  if (saplingCheckTimer < 1) return;
+  saplingCheckTimer = 0;
+  for (const [key, growAt] of saplingGrowAt) {
+    if (saplingClock < growAt) continue;
+    if (placedBlocks.get(key) !== "sapling" || growSapling(key)) saplingGrowAt.delete(key);
+  }
+}
+
 function updateBerries(dtSeconds) {
   berryClock += dtSeconds;
   berryCheckTimer += dtSeconds;
@@ -4382,6 +4454,108 @@ function updateBerries(dtSeconds) {
   for (const [, [bx, bz]] of dirty) rebuildChunkAtBlock(bx, bz);
 }
 
+// ---------- Распад листвы ----------
+const LEAF_SUPPORT_DISTANCE = 4;   // на сколько блоков листва «держится» за ствол
+const LEAF_DECAY_DELAY = 1.5;      // пауза после срубания, сек
+const LEAF_DECAY_INTERVAL = 0.4;   // как часто осыпается листва, сек
+const LEAF_DECAY_BATCH = 2;        // сколько блоков за раз
+const leafDecayQueue = new Set();
+const persistentLeaves = new Set(); // листва, поставленная игроком, не распадается
+let leafDecayTimer = 0;
+const NEIGHBORS_6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
+function treePartAt(x, y, z) {
+  const key = blockKey(x, y, z);
+  const placed = placedBlocks.get(key);
+  if (placed !== undefined) return placed === "log" || placed === "leaves" ? placed : null;
+  if (getBlockTypeSet("log").has(key)) return "log";
+  if (getBlockTypeSet("leaves").has(key)) return "leaves";
+  return null;
+}
+
+// Ствол держит крону, только если он (через другие брёвна) стоит на чём-то твёрдом
+function isLogGrounded(x, y, z) {
+  const queue = [[x, y, z]], seen = new Set([blockKey(x, y, z)]);
+  for (let i = 0; i < queue.length && i < 64; i++) {
+    const [cx, cy, cz] = queue[i];
+    if (!treePartAt(cx, cy - 1, cz) && isBlockSolid(cx, cy - 1, cz)) return true;
+    for (const [dx, dy, dz] of NEIGHBORS_6) {
+      const nx = cx + dx, ny = cy + dy, nz = cz + dz, key = blockKey(nx, ny, nz);
+      if (seen.has(key) || treePartAt(nx, ny, nz) !== "log") continue;
+      seen.add(key);
+      queue.push([nx, ny, nz]);
+    }
+  }
+  return false;
+}
+
+function isLeafSupported(x, y, z) {
+  const queue = [[x, y, z, 0]], seen = new Set([blockKey(x, y, z)]);
+  for (let i = 0; i < queue.length; i++) {
+    const [cx, cy, cz, dist] = queue[i];
+    for (const [dx, dy, dz] of NEIGHBORS_6) {
+      const nx = cx + dx, ny = cy + dy, nz = cz + dz, key = blockKey(nx, ny, nz);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const part = treePartAt(nx, ny, nz);
+      if (part === "log" && isLogGrounded(nx, ny, nz)) return true;
+      if (part === "leaves" && dist + 1 < LEAF_SUPPORT_DISTANCE) queue.push([nx, ny, nz, dist + 1]);
+    }
+  }
+  return false;
+}
+
+// После срубания бревна обходим связанную крону и ставим в очередь листву без опоры
+function scheduleLeafDecay(x, y, z) {
+  const queue = [[x, y, z]], seen = new Set([blockKey(x, y, z)]);
+  for (let i = 0; i < queue.length; i++) {
+    const [cx, cy, cz] = queue[i];
+    for (const [dx, dy, dz] of NEIGHBORS_6) {
+      const nx = cx + dx, ny = cy + dy, nz = cz + dz, key = blockKey(nx, ny, nz);
+      if (seen.has(key) || Math.abs(nx - x) > 6 || Math.abs(nz - z) > 6 || ny - y > 16 || y - ny > 6) continue;
+      seen.add(key);
+      const part = treePartAt(nx, ny, nz);
+      if (!part) continue;
+      queue.push([nx, ny, nz]);
+      if (part === "leaves" && !persistentLeaves.has(key) && !isLeafSupported(nx, ny, nz)) {
+        if (!leafDecayQueue.size) leafDecayTimer = LEAF_DECAY_DELAY;
+        leafDecayQueue.add(key);
+      }
+    }
+  }
+}
+
+function decayLeaf(key, x, y, z) {
+  if (isSurvival()) spawnBlockDrops("leaves", x, y, z, key);
+  setPlacedBlock(key, "air");
+  solidBlocks.delete(key);
+  treeBlocks.delete(key);
+  for (const t in blockTypeSets) blockTypeSets[t].delete(key);
+  invalidateLightAround(x, z);
+  // крона может заходить в соседний чанк, а её меш принадлежит чанку ствола
+  for (const dx of [-2, 0, 2]) for (const dz of [-2, 0, 2]) markChunkDirtyAt(x + dx, z + dz);
+}
+
+function updateLeafDecay(dtSeconds) {
+  if (!leafDecayQueue.size) return;
+  leafDecayTimer -= dtSeconds;
+  if (leafDecayTimer > 0) return;
+  leafDecayTimer = LEAF_DECAY_INTERVAL;
+
+  const keys = Array.from(leafDecayQueue);
+  let left = LEAF_DECAY_BATCH;
+  while (left > 0 && keys.length) {
+    const [key] = keys.splice(Math.floor(Math.random() * keys.length), 1);
+    const [x, y, z] = key.split(",").map(Number);
+    // ждём, пока прогрузится вся окрестность, иначе ствол можно «не увидеть»
+    if ([-6, 6].some((dx) => [-6, 6].some((dz) => !getChunk(x + dx, z + dz)))) continue;
+    leafDecayQueue.delete(key);
+    if (treePartAt(x, y, z) !== "leaves" || persistentLeaves.has(key) || isLeafSupported(x, y, z)) continue;
+    decayLeaf(key, x, y, z);
+    left--;
+  }
+}
+
 function breakBlock() {
     raycaster.setFromCamera(centerRayNdc, camera);
     const intersects = raycaster.intersectObjects(scene.children, true);
@@ -4397,6 +4571,9 @@ function breakBlockAt(x, y, z, hintType) {
     const key = blockKey(x, y, z);
     if (isSurvival()) spawnBlockDrops(blockTypeForDrop(key, hintType), x, y, z, key);
     const wasWater = waterBlocksGlobal.has(key);
+    const wasLog = blockTypeForDrop(key, hintType) === "log";
+    persistentLeaves.delete(key);
+    leafDecayQueue.delete(key);
     const broken = placedBlocks.get(key);
     let partner = null;
     if (["door", "bed"].includes(Blocks.get(broken)?.model)) {
@@ -4415,6 +4592,7 @@ function breakBlockAt(x, y, z, hintType) {
     waterLevels.delete(key);
     for (const t in blockTypeSets) blockTypeSets[t].delete(key);
     bushRipeAt.delete(key);
+    saplingGrowAt.delete(key);
     treeBlocks.delete(key);
     delete chests[key];
     delete chestCounts[key];
@@ -4430,7 +4608,8 @@ function breakBlockAt(x, y, z, hintType) {
     invalidateLightAround(x, z);
     if (chunks[chunkKey]) removeChunkMesh(chunkKey);
     generateChunk(cx, cz);
-    if (partner) rebuildChunkAtBlock(...partner); 
+    if (partner) rebuildChunkAtBlock(...partner);
+    if (wasLog) scheduleLeafDecay(x, y, z);
     scareFoxesAt(x + 0.5, y, z + 0.5);
     scareCatsAt(x + 0.5, y, z + 0.5);
 }
@@ -4816,6 +4995,7 @@ function spawnBlockDrops(type,x,y,z,key){
   if(type==="logTop")type="log";
   const def=Blocks.get(type);
   const toss=(item)=>spawnDrop(item,1,x+.5,y+.5,z+.5,(Math.random()-.5)*1.5,2.1,(Math.random()-.5)*1.5);
+  if(def?.randomDrop){const it=def.randomDrop[Math.floor(Math.random()*def.randomDrop.length)];if(it)toss(it);return;}
   const drop=def?.drop===undefined?Blocks.itemOf(type):def.drop;
   if(drop&&typeof drop==="object"){
     const n=drop.min+Math.floor(Math.random()*(drop.max-drop.min+1));
@@ -4831,33 +5011,49 @@ function spawnBlockDrops(type,x,y,z,key){
     if(it&&count>0)spawnDrop(it,count,x+.5,y+.6,z+.5,(Math.random()-.5)*1.5,2,(Math.random()-.5)*1.5);
   }
 }
+const DROP_RADIUS=.14, DROP_RISE_SPEED=6, PICKUP_DELAY=1; // секунды до подбора
+// верх блока в клетке cy или ниже (ближайшая опора под точкой)
+function dropGround(x,cy,z){const bx=Math.floor(x),bz=Math.floor(z);return getGroundBelow(bx,cy,bz,x-bx,z-bz);}
+function dropInside(x,y,z){return y<dropGround(x,Math.floor(y),z);}
+
+function moveDrop(d,dt){
+  // поверх предмета построили: поднимаем его до первой свободной клетки
+  if(dropInside(d.x,d.y,d.z)){
+    let free=Math.floor(d.y);
+    while(dropGround(d.x,free,d.z)>free)free++;
+    d.y=Math.min(free+DROP_RADIUS,d.y+DROP_RISE_SPEED*dt);
+    d.vx=d.vy=d.vz=0;
+    return;
+  }
+  d.vy-=9.8*dt;
+  const nx=d.x+d.vx*dt, nz=d.z+d.vz*dt;
+  if(dropInside(nx,d.y,nz)){d.vx=d.vz=0;}else{d.x=nx;d.z=nz;} // стена
+  d.vx*=.98;
+  d.vz*=.98;
+
+  // опору ищем от самого предмета вниз, а не от поверхности мира
+  const ground=dropGround(d.x,Math.floor(d.y-DROP_RADIUS),d.z);
+  let y=d.y+d.vy*dt;
+  if(d.vy>0&&dropInside(d.x,y+DROP_RADIUS,d.z)){y=d.y;d.vy=0;} // потолок
+  if(y-DROP_RADIUS<=ground){
+    y=ground+DROP_RADIUS;
+    if(d.vy<0)d.vy=0;
+    d.vx*=.72;
+    d.vz*=.72;
+  }
+  d.y=y;
+}
+
 function updateDrops(dt){
   const px=camera.position.x, py=camera.position.y-0.9, pz=camera.position.z;
   for(let i=droppedItems.length-1;i>=0;i--){
     const d=droppedItems[i];
     d.age+=dt;
     if(d.age>DROP_LIFETIME){scene.remove(d.mesh);droppedItems.splice(i,1);continue;}
-    d.vy-=9.8*dt;
-    d.x+=d.vx*dt;
-    d.y+=d.vy*dt;
-    d.z+=d.vz*dt;
-    d.vx*=.98;
-    d.vz*=.98;
-
-    const bx=Math.floor(d.x), bz=Math.floor(d.z);
-    const fx=d.x-bx, fz=d.z-bz;
-    const terrainTop=getHeight(bx,bz)+1;
-    const ground=getGroundBelow(bx,Math.max(Math.floor(d.y)+1,terrainTop),bz,fx,fz);
-    const radius=.14;
-    if(d.y-radius<=ground){
-      d.y=ground+radius;
-      if(d.vy<0)d.vy=0;
-      d.vx*=.72;
-      d.vz*=.72;
-    }
+    moveDrop(d,dt);
 
     if(d.y<minHeight){scene.remove(d.mesh);droppedItems.splice(i,1);continue;}
-    if(isSurvival()&&Math.hypot(d.x-px,d.z-pz)<1.35&&Math.abs(d.y-py)<1.8){
+    if(d.age>PICKUP_DELAY&&isSurvival()&&Math.hypot(d.x-px,d.z-pz)<1.35&&Math.abs(d.y-py)<1.8){
       const left=addToInventory(d.item,d.count);
       if(left===0){scene.remove(d.mesh);droppedItems.splice(i,1);continue;}
       d.count=left;
@@ -5143,6 +5339,8 @@ function animate() {
   updateIce(dtSeconds);
   updateDrops(dtSeconds);
   updateBerries(dtSeconds);
+  updateSaplings(dtSeconds);
+  updateLeafDecay(dtSeconds);
   applyWinterSky();
   applyCaveFog(dtSeconds);
   updateUnderwaterFog(dtSeconds);
@@ -5282,7 +5480,10 @@ function saveGameData(cb) {
     },
     placedBlocks: placedBlocksArr,
     bushTimers: Array.from(bushRipeAt, ([k, t]) => [k, Math.max(0, t - berryClock)]),
+    saplingTimers: Array.from(saplingGrowAt, ([k, t]) => [k, Math.max(0, t - saplingClock)]),
     waterLevels: waterLevelsArr,
+    leafDecay: Array.from(leafDecayQueue),
+    persistentLeaves: Array.from(persistentLeaves),
     time: time,
     bedSpawn: bedSpawn,
     gameMode: gameMode,
@@ -5401,6 +5602,11 @@ function loadGameData() {
       dirtyWaterChunks.clear();
       for (const t in blockTypeSets) blockTypeSets[t].clear();
       bushRipeAt.clear();
+      saplingGrowAt.clear();
+      leafDecayQueue.clear();
+      persistentLeaves.clear();
+      for (const key of data.leafDecay || []) leafDecayQueue.add(key);
+      for (const key of data.persistentLeaves || []) persistentLeaves.add(key);
 
       for (let i = 0, len = data.placedBlocks.length; i < len; i++) {
         const entry = data.placedBlocks[i];
@@ -5411,6 +5617,12 @@ function loadGameData() {
         if (type === "water") waterBlocksGlobal.add(key);
         else if (type !== "air") getBlockTypeSet(type).add(key);
         if (type === BUSH_EMPTY) bushRipeAt.set(key, berryClock + BERRY_GROW_SECONDS);
+      }
+      const savedSaplings = new Map(Array.isArray(data.saplingTimers) ? data.saplingTimers : []);
+      for (const [key, type] of placedBlocks) {
+        if (type !== "sapling") continue;
+        const left = savedSaplings.get(key);
+        saplingGrowAt.set(key, saplingClock + (Number.isFinite(left) ? left : SAPLING_GROW_SECONDS));
       }
       if (Array.isArray(data.bushTimers)) {
         for (const entry of data.bushTimers) {

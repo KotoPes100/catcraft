@@ -26,7 +26,7 @@ height:70px;
 bottom:20px;
 }
 
-button, input, select, #panel, .world {
+button, input, select, #panel, .world, #csBox {
   border-radius: 0 !important;
   clip-path: polygon(
     0 4px, 2px 4px, 2px 2px, 4px 2px, 4px 0,
@@ -95,6 +95,8 @@ button, input, select, #panel, .world {
 .mbtn.big{ min-height:48px; font-size:18px; }
 .mbtn.danger{ background:rgba(255,60,60,0.4); border-color:#f55; }
 .mbtn:active{ background:rgba(0,180,255,0.7); }
+#csDone:active{ background-color: rgb(26, 119, 49) !important; }
+.csPick{ border-color: deepskyblue !important; }
 
 #createRow{ display:flex; gap:6px; }
 #createRow input{
@@ -129,7 +131,6 @@ button, input, select, #panel, .world {
   .mbtn{ padding:6px 9px; font-size:14px; }
 }
 
-/* Scale the world-selection panel down on phones. */
 @media (max-width: 600px) {
   #panel { transform: scale(0.9); transform-origin: center center; }
 }
@@ -146,11 +147,16 @@ button, input, select, #panel, .world {
   font-family:monospace; font-size:16px; outline:none; color:#fff;
 }
 #nickBox::placeholder{ color:rgba(255,255,255,.55); }
-/* на вертикальном экране справа нет места */
 @media (orientation: portrait) and (max-width: 900px) {
   #nickBox{ right:auto; left:50%; top:10px; transform:translateX(-50%); }
 }
 </style>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#00bfff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="./pwa-icon-192.png">
 </head>
 <body>
 <iframe src="about:blank" frameborder="0" id="container"></iframe>
@@ -178,12 +184,13 @@ button, input, select, #panel, .world {
     <div id="actionRow">
       <button class="mbtn big" id="createBtn">Create world</button>
       <button class="mbtn big" id="importBtn">Import .ccw</button>
+      <button class="mbtn big" id="installBtn" type="button">Install app</button>
     </div>
     <input type="file" id="importFile" accept=".ccw,application/json" style="display:none">
   </div>
 </div>
 
-<button style="position: fixed; right: -80px; bottom: -10px; scale: 30%; width: 300px; z-index: 1;">v.1.1.0</button>
+<button style="position: fixed; right: -80px; bottom: -10px; scale: 30%; width: 300px; z-index: 1;">v.1.2.0</button>
 
 <script>
 (function () {
@@ -295,48 +302,51 @@ button, input, select, #panel, .world {
   }
 
   
-  function exportWorld(id) {
-    const w = worlds.find(x => x.id === id);
-    if (!w) return;
-    withDB(d => {
-      if (!d) { alert("Cannot access the save database."); return; }
-      let saveVal;
-      try {
-        const tx = d.transaction(["savegame"], "readonly");
-        const req = tx.objectStore("savegame").get(slotKey(id));
-        req.onsuccess = async () => {
-          saveVal = req.result;
-          const serialized = await serializeSave(saveVal);
-          const payload = {
-            format: "catcraft-world",
-            formatVersion: 1,
-            exportedAt: Date.now(),
-            world: {
-              name: w.name,
-              seed: w.seed,
-              mode: w.mode || "survival",
-              created: w.created,
-              lastPlayed: w.lastPlayed
-            },
-            save: serialized
-          };
-          const json = JSON.stringify(payload, null, 2);
-          const blob = new Blob([json], { type: "application/json" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          const safeName = (w.name || "world").replace(/[^\w\-.]+/g, "_").slice(0, 40) || "world";
-          a.href = url;
-          a.download = safeName + ".ccw";
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          d.close();
+function exportWorld(id) {
+  const w = worlds.find(x => x.id === id);
+  if (!w) return;
+  withDB(d => {
+    if (!d) { alert("Cannot access the save database."); return; }
+    try {
+      const tx = d.transaction(["savegame"], "readonly");
+      const req = tx.objectStore("savegame").get(slotKey(id));
+      req.onsuccess = async () => {
+        const saveVal = req.result;
+        const serialized = await serializeSave(saveVal);
+        const payload = {
+          format: "catcraft-world",
+          formatVersion: 1,
+          exportedAt: Date.now(),
+          world: {
+            name: w.name,
+            seed: w.seed,
+            mode: w.mode || "survival",
+            created: w.created,
+            lastPlayed: w.lastPlayed
+          },
+          save: serialized
         };
-        req.onerror = () => { d.close(); alert("Failed to read save data."); };
-      } catch (e) { d.close(); alert("Export failed."); }
-    });
-  }
+        const json = JSON.stringify(payload, null, 2);
+        const blob = new Blob([json], { type: "application/octet-stream" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        let safeName = (w.name || "")
+          .replace(/[^\w\-.]+/g, "_")
+          .replace(/^_+|_+$/g, "")
+          .slice(0, 40);
+        if (!safeName) safeName = "world";
+        a.href = url;
+        a.download = safeName + ".ccw";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        d.close();
+      };
+      req.onerror = () => { d.close(); alert("Failed to read save data."); };
+    } catch (e) { d.close(); alert("Export failed."); }
+  });
+}
 
   
   async function importWorld(file) {
@@ -538,6 +548,8 @@ button, input, select, #panel, .world {
 })();
 </script>
 
+<script src="skins.js"></script>
+
 <div id="fullscreenHint" role="status" aria-live="polite">
   Tap anywhere to enter fullscreen mode
 </div>
@@ -603,6 +615,70 @@ button, input, select, #panel, .world {
 
   document.addEventListener("fullscreenchange", function () {
     if (document.fullscreenElement) hint.classList.add("hidden");
+  });
+})();
+</script>
+
+
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(error => {
+      console.warn("Catcraft offline cache registration failed:", error);
+    });
+  });
+}
+</script>
+
+<script>
+(() => {
+  const installButton = document.getElementById("installBtn");
+  if (!installButton) return;
+
+  let installPrompt = null;
+  const isStandalone = () =>
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.matchMedia("(display-mode: fullscreen)").matches ||
+    window.navigator.standalone === true;
+
+  if (isStandalone()) {
+    installButton.hidden = true;
+    return;
+  }
+
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    installPrompt = event;
+    installButton.hidden = false;
+    installButton.textContent = "Install app";
+  });
+
+  window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    installButton.hidden = true;
+  });
+
+  installButton.addEventListener("click", async () => {
+    if (!installPrompt) {
+      const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+      if (isIOS) {
+        alert('To install Catcraft: tap Share, then "Add to Home Screen".');
+      } else {
+        alert("If your browser supports installation, use its Install app or Add to Home Screen option. The site must be opened over HTTPS.");
+      }
+      return;
+    }
+
+    installButton.disabled = true;
+    try {
+      installPrompt.prompt();
+      await installPrompt.userChoice;
+    } catch (error) {
+      console.warn("Catcraft install prompt was not completed:", error);
+    } finally {
+      installPrompt = null;
+      installButton.disabled = false;
+    }
   });
 })();
 </script>
