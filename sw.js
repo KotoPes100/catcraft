@@ -1,7 +1,41 @@
-// Catcraft PWA — cache version 1.2.2
-const CACHE_NAME = "catcraft-pwa-v1.2.2";
+const CACHE_NAME = "catcraft-pwa-v1.2.6";
 const CORE_FILES = [
-  "./",
+  "./textures/bedrock.png",
+  "./textures/water.png",
+  "./textures/dirt.png",
+  "./textures/metal-ingot.png",
+  "./textures/grass_block_side.png",
+  "./textures/planks.png",
+  "./textures/oak_sapling.png",
+  "./textures/sand.png",
+  "./textures/oak-log.png",
+  "./textures/stone.png",
+  "./textures/log_top.png",
+  "./textures/blueberry.png",
+  "./textures/blueberry-bush.png",
+  "./textures/box.png",
+  "./textures/glass.png",
+  "./textures/log.png",
+  "./textures/blueberry-bush-with-berris.png",
+  "./textures/leaves.png",
+  "./textures/Light.png",
+  "./textures/brick.png",
+  "./textures/apple.png",
+  "./textures/fish.png",
+  "./textures/granite.png",
+  "./textures/grass_block_top.png",
+  "./textures/pickaxe.png",
+  "./textures/snowflakes.png",
+  "./textures/snow.png",
+  "./textures/red-flower.png",
+  "./textures/blue-flower.png",
+  "./textures/metal-ore.png",
+  "./textures/ice.png",
+  "./textures/stick.png",
+  "./textures/bed.png",
+  "./textures/spruce_sapling.png",
+  "./textures/skins/default.png",
+  "./textures/skins/skins.json",
   "./blocks.js",
   "./blocks.json",
   "./chat.js",
@@ -11,52 +45,28 @@ const CORE_FILES = [
   "./pwa-icon-192.png",
   "./pwa-icon-512.png",
   "./skins.js",
-  "./textures/Light.png",
-  "./textures/apple.png",
-  "./textures/bed.png",
-  "./textures/bedrock.png",
-  "./textures/blue-flower.png",
-  "./textures/blueberry-bush-with-berris.png",
-  "./textures/blueberry-bush.png",
-  "./textures/blueberry.png",
-  "./textures/box.png",
-  "./textures/brick.png",
-  "./textures/dirt.png",
-  "./textures/fish.png",
-  "./textures/glass.png",
-  "./textures/granite.png",
-  "./textures/grass_block_side.png",
-  "./textures/grass_block_top.png",
-  "./textures/ice.png",
-  "./textures/leaves.png",
-  "./textures/log.png",
-  "./textures/log_top.png",
-  "./textures/metal-ingot.png",
-  "./textures/metal-ore.png",
-  "./textures/oak-log.png",
-  "./textures/oak_sapling.png",
-  "./textures/pickaxe.png",
-  "./textures/planks.png",
-  "./textures/red-flower.png",
-  "./textures/sand.png",
-  "./textures/skins/default.png",
-  "./textures/skins/skins.json",
-  "./textures/snow.png",
-  "./textures/snowflakes.png",
-  "./textures/spruce_sapling.png",
-  "./textures/stick.png",
-  "./textures/stone.png",
-  "./textures/water.png",
+  "./sw.js",
   "./three.js",
   "./wallpaper-winter.jpg",
   "./world.js"
 ];
 
+function cacheKey(requestOrUrl) {
+  const url = new URL(typeof requestOrUrl === "string" ? requestOrUrl : requestOrUrl.url, self.location.href);
+  url.search = "";
+  url.hash = "";
+  return new Request(url.href, { method: "GET" });
+}
+
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    // Only files verified to exist in this release are precached.
-    await cache.addAll(CORE_FILES);
+    await Promise.all(CORE_FILES.map(async path => {
+      try {
+        const response = await fetch(path, { cache: "reload" });
+        if (response.ok) await cache.put(cacheKey(path), response);
+      } catch (_) {}
+    }));
     await self.skipWaiting();
   })());
 });
@@ -71,40 +81,30 @@ self.addEventListener("activate", event => {
   })());
 });
 
-// Online: always fetch the current file first and replace its cached copy.
-// Offline: use the last successfully cached copy.
-async function freshFirst(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const url = new URL(request.url);
-  const keyUrl = new URL(url.href);
-  keyUrl.search = "";
-  keyUrl.hash = "";
-  const key = keyUrl.href;
-
-  try {
-    const response = await fetch(request, { cache: "no-store" });
-    if (response && response.ok) {
-      await cache.put(key, response.clone());
-    }
-    return response;
-  } catch (error) {
-    const cached = await cache.match(key);
-    if (cached) return cached;
-    if (request.mode === "navigate") {
-      const fallback = await cache.match(new URL("./index.html", self.registration.scope).href);
-      if (fallback) return fallback;
-    }
-    return new Response("Catcraft resource is not available offline.", {
-      status: 503,
-      headers: { "Content-Type": "text/plain; charset=utf-8" }
-    });
-  }
-}
-
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  event.respondWith(freshFirst(request));
+
+  const key = cacheKey(request);
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    try {
+      const response = await fetch(request);
+      if (response && response.ok) await cache.put(key, response.clone());
+      return response;
+    } catch (_) {
+      const cached = await cache.match(key);
+      if (cached) return cached;
+      if (request.mode === "navigate" || request.destination === "document") {
+        const fallback = await cache.match("./index.html");
+        if (fallback) return fallback;
+      }
+      return new Response("Catcraft is unavailable offline. Open it online once to cache its files.", {
+        status: 503,
+        headers: { "Content-Type": "text/plain; charset=utf-8" }
+      });
+    }
+  })());
 });
