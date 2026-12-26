@@ -184,7 +184,6 @@ button, input, select, #panel, .world, #csBox {
     <div id="actionRow">
       <button class="mbtn big" id="createBtn">Create world</button>
       <button class="mbtn big" id="importBtn">Import .ccw</button>
-      <button class="mbtn big" id="installBtn" type="button">Install app</button>
     </div>
     <input type="file" id="importFile" accept=".ccw,application/json" style="display:none">
   </div>
@@ -629,59 +628,5 @@ if ("serviceWorker" in navigator) {
   });
 }
 </script>
-
-<script>
-(() => {
-  const installButton = document.getElementById("installBtn");
-  if (!installButton) return;
-
-  let installPrompt = null;
-  const isStandalone = () =>
-    window.matchMedia("(display-mode: standalone)").matches ||
-    window.matchMedia("(display-mode: fullscreen)").matches ||
-    window.navigator.standalone === true;
-
-  if (isStandalone()) {
-    installButton.hidden = true;
-    return;
-  }
-
-  window.addEventListener("beforeinstallprompt", event => {
-    event.preventDefault();
-    installPrompt = event;
-    installButton.hidden = false;
-    installButton.textContent = "Install app";
-  });
-
-  window.addEventListener("appinstalled", () => {
-    installPrompt = null;
-    installButton.hidden = true;
-  });
-
-  installButton.addEventListener("click", async () => {
-    if (!installPrompt) {
-      const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-      if (isIOS) {
-        alert('To install Catcraft: tap Share, then "Add to Home Screen".');
-      } else {
-        alert("If your browser supports installation, use its Install app or Add to Home Screen option. The site must be opened over HTTPS.");
-      }
-      return;
-    }
-
-    installButton.disabled = true;
-    try {
-      installPrompt.prompt();
-      await installPrompt.userChoice;
-    } catch (error) {
-      console.warn("Catcraft install prompt was not completed:", error);
-    } finally {
-      installPrompt = null;
-      installButton.disabled = false;
-    }
-  });
-})();
-</script>
-
 </body>
 </html>

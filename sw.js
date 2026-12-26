@@ -1,75 +1,61 @@
-const CACHE_NAME = "catcraft-pwa-v1.2.1";
+// Catcraft PWA — cache version 1.2.2
+const CACHE_NAME = "catcraft-pwa-v1.2.2";
 const CORE_FILES = [
   "./",
-  "./index.html",
+  "./blocks.js",
+  "./blocks.json",
+  "./chat.js",
   "./game.html",
+  "./index.html",
   "./manifest.webmanifest",
   "./pwa-icon-192.png",
   "./pwa-icon-512.png",
   "./skins.js",
-  "./three.js",
-  "./blocks.js",
-  "./blocks.json",
-  "./world.js",
-  "./chat.js",
-  "./wallpaper-winter.jpg",
-  "./textures/bedrock.png",
-  "./textures/water.png",
-  "./textures/dirt.png",
-  "./textures/metal-ingot.png",
-  "./textures/grass_block_side.png",
-  "./textures/planks.png",
-  "./textures/oak_sapling.png",
-  "./textures/sand.png",
-  "./textures/oak-log.png",
-  "./textures/stone.png",
-  "./textures/log_top.png",
-  "./textures/blueberry.png",
-  "./textures/blueberry-bush.png",
-  "./textures/box.png",
-  "./textures/glass.png",
-  "./textures/log.png",
-  "./textures/blueberry-bush-with-berris.png",
-  "./textures/leaves.png",
   "./textures/Light.png",
-  "./textures/brick.png",
   "./textures/apple.png",
-  "./textures/fish.png",
-  "./textures/granite.png",
-  "./textures/grass_block_top.png",
-  "./textures/pickaxe.png",
-  "./textures/snowflakes.png",
-  "./textures/snow.png",
-  "./textures/red-flower.png",
-  "./textures/blue-flower.png",
-  "./textures/metal-ore.png",
-  "./textures/ice.png",
-  "./textures/stick.png",
   "./textures/bed.png",
-  "./textures/spruce_sapling.png",
+  "./textures/bedrock.png",
+  "./textures/blue-flower.png",
+  "./textures/blueberry-bush-with-berris.png",
+  "./textures/blueberry-bush.png",
+  "./textures/blueberry.png",
+  "./textures/box.png",
+  "./textures/brick.png",
+  "./textures/dirt.png",
+  "./textures/fish.png",
+  "./textures/glass.png",
+  "./textures/granite.png",
+  "./textures/grass_block_side.png",
+  "./textures/grass_block_top.png",
+  "./textures/ice.png",
+  "./textures/leaves.png",
+  "./textures/log.png",
+  "./textures/log_top.png",
+  "./textures/metal-ingot.png",
+  "./textures/metal-ore.png",
+  "./textures/oak-log.png",
+  "./textures/oak_sapling.png",
+  "./textures/pickaxe.png",
+  "./textures/planks.png",
+  "./textures/red-flower.png",
+  "./textures/sand.png",
   "./textures/skins/default.png",
-  "./textures/skins/skins.json"
+  "./textures/skins/skins.json",
+  "./textures/snow.png",
+  "./textures/snowflakes.png",
+  "./textures/spruce_sapling.png",
+  "./textures/stick.png",
+  "./textures/stone.png",
+  "./textures/water.png",
+  "./three.js",
+  "./wallpaper-winter.jpg",
+  "./world.js"
 ];
-
-function cacheKey(requestOrUrl) {
-  const url = new URL(
-    typeof requestOrUrl === "string" ? requestOrUrl : requestOrUrl.url,
-    self.location.href
-  );
-  url.search = "";
-  url.hash = "";
-  return url.href;
-}
-
-async function findCachedByPath(cache, request) {
-  return cache.match(cacheKey(request));
-}
 
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    // addAll is deliberate: an incomplete offline shell must not be reported
-    // as a successful installation.
+    // Only files verified to exist in this release are precached.
     await cache.addAll(CORE_FILES);
     await self.skipWaiting();
   })());
@@ -78,76 +64,47 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(
-      keys.filter(key => key.startsWith("catcraft-pwa-") && key !== CACHE_NAME)
-          .map(key => caches.delete(key))
-    );
+    await Promise.all(keys
+      .filter(key => key.startsWith("catcraft-pwa-") && key !== CACHE_NAME)
+      .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
 });
 
-async function networkFirst(request) {
+// Online: always fetch the current file first and replace its cached copy.
+// Offline: use the last successfully cached copy.
+async function freshFirst(request) {
   const cache = await caches.open(CACHE_NAME);
+  const url = new URL(request.url);
+  const keyUrl = new URL(url.href);
+  keyUrl.search = "";
+  keyUrl.hash = "";
+  const key = keyUrl.href;
+
   try {
-    const response = await fetch(request);
+    const response = await fetch(request, { cache: "no-store" });
     if (response && response.ok) {
-      await cache.put(cacheKey(request), response.clone());
+      await cache.put(key, response.clone());
     }
     return response;
   } catch (error) {
-    const cached = await findCachedByPath(cache, request);
+    const cached = await cache.match(key);
     if (cached) return cached;
-
-    const url = new URL(request.url);
-    const isMenu = url.pathname.endsWith("/") || url.pathname.endsWith("/index.html");
-    if (isMenu) {
-      const menu = await cache.match(new URL("./index.html", self.registration.scope).href);
-      if (menu) return menu;
+    if (request.mode === "navigate") {
+      const fallback = await cache.match(new URL("./index.html", self.registration.scope).href);
+      if (fallback) return fallback;
     }
-    return new Response(
-      "Catcraft is unavailable offline. Open the game once while online to cache it.",
-      { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }
-    );
+    return new Response("Catcraft resource is not available offline.", {
+      status: 503,
+      headers: { "Content-Type": "text/plain; charset=utf-8" }
+    });
   }
-}
-
-async function staleWhileRevalidate(request) {
-  const cache = await caches.open(CACHE_NAME);
-  const key = cacheKey(request);
-  const cached = await cache.match(key);
-  const update = fetch(request).then(response => {
-    if (response && response.ok) {
-      return cache.put(key, response.clone()).then(() => response);
-    }
-    return response;
-  }).catch(() => null);
-
-  if (cached) {
-    eventWaitUntilSafe(update);
-    return cached;
-  }
-  const fresh = await update;
-  return fresh || new Response("", {
-    status: 504,
-    statusText: "Offline and not cached"
-  });
-}
-
-function eventWaitUntilSafe(promise) {
-  // The cache update is best-effort when a cached response can be returned.
-  promise.catch(() => {});
 }
 
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET") return;
-
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-
-  if (request.mode === "navigate" || request.destination === "document") {
-    event.respondWith(networkFirst(request));
-  } else {
-    event.respondWith(staleWhileRevalidate(request));
-  }
+  event.respondWith(freshFirst(request));
 });
