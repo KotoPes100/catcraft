@@ -5,10 +5,10 @@
   "description": "Catcraft browser game",
   "start_url": "./",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "landscape",
   "background_color": "#87ceeb",
-  "theme_color": "#00bfff",
+  "theme_color": "#87ceeb",
   "icons": [
     {
       "src": "./pwa-icon-192.png",
