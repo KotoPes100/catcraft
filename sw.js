@@ -1,70 +1,20 @@
-const CACHE_NAME = "catcraft-static-v1.2.8";
-const CACHE_PREFIX = "catcraft-static-";
+const CACHE_NAME = "catcraft-cache-v2";
+const OLD_CACHE_PREFIX = "catcraft-cache-";
 
-const PRECACHE_URLS = [
-  "./",
-  "./blocks.js",
-  "./blocks.json",
-  "./chat.js",
-  "./game.html",
+const SHELL_FILES = [
   "./index.html",
-  "./manifest.webmanifest",
-  "./pwa-icon-192.png",
-  "./pwa-icon-512.png",
-  "./skins.js",
-  "./sw.js",
-  "./textures/Light.png",
-  "./textures/apple.png",
-  "./textures/bed.png",
-  "./textures/bedrock.png",
-  "./textures/blue-flower.png",
-  "./textures/blueberry-bush-with-berris.png",
-  "./textures/blueberry-bush.png",
-  "./textures/blueberry.png",
-  "./textures/box.png",
-  "./textures/brick.png",
-  "./textures/dirt.png",
-  "./textures/fish.png",
-  "./textures/glass.png",
-  "./textures/granite.png",
-  "./textures/grass_block_side.png",
-  "./textures/grass_block_top.png",
-  "./textures/ice.png",
-  "./textures/leaves.png",
-  "./textures/log.png",
-  "./textures/log_top.png",
-  "./textures/metal-ingot.png",
-  "./textures/metal-ore.png",
-  "./textures/oak-log.png",
-  "./textures/oak_sapling.png",
-  "./textures/pickaxe.png",
-  "./textures/planks.png",
-  "./textures/red-flower.png",
-  "./textures/sand.png",
-  "./textures/skins/default.png",
-  "./textures/skins/skins.json",
-  "./textures/snow.png",
-  "./textures/snowflakes.png",
-  "./textures/spruce_sapling.png",
-  "./textures/stick.png",
-  "./textures/stone.png",
-  "./textures/water.png",
-  "./three.js",
-  "./wallpaper-winter.jpg",
-  "./world.js"
+  "./game.html"
 ];
 
-const SCOPE_URL = new URL(self.registration.scope);
+const scopeURL = self.registration.scope;
 
-function isSameOriginAndScope(url) {
-  return url.origin === self.location.origin &&
-         url.href.startsWith(SCOPE_URL.href);
-}
-
-function cacheKeyFor(request) {
+function makeCacheKey(request) {
   const url = new URL(request.url);
 
-  if (url.pathname.endsWith("/game.html")) {
+  if (
+    request.destination === "document" &&
+    url.pathname.endsWith("/game.html")
+  ) {
     url.search = "";
     url.hash = "";
   }
@@ -79,7 +29,21 @@ self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
 
-    await cache.addAll(PRECACHE_URLS.map(path => new URL(path, SCOPE_URL).href));
+    await Promise.allSettled(
+      SHELL_FILES.map(async file => {
+        const response = await fetch(
+          new URL(file, scopeURL),
+          { cache: "reload" }
+        );
+
+        if (response.ok) {
+          await cache.put(
+            new URL(file, scopeURL).href,
+            response
+          );
+        }
+      })
+    );
 
     await self.skipWaiting();
   })());
@@ -87,11 +51,16 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
-    const cacheNames = await caches.keys();
+    const keys = await caches.keys();
 
-    await Promise.all(cacheNames
-      .filter(name => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
-      .map(name => caches.delete(name)));
+    await Promise.all(
+      keys
+        .filter(key =>
+          key.startsWith(OLD_CACHE_PREFIX) &&
+          key !== CACHE_NAME
+        )
+        .map(key => caches.delete(key))
+    );
 
     await self.clients.claim();
   })());
@@ -103,16 +72,18 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  if (!isSameOriginAndScope(url)) return;
-  if (url.protocol !== "http:" && url.protocol !== "https:") return;
 
-  const key = cacheKeyFor(request);
+  if (url.origin !== self.location.origin) return;
+
+  if (!url.href.startsWith(scopeURL)) return;
+
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return;
+  }
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
-
-    const cached = await cache.match(key);
-    if (cached) return cached;
+    const key = makeCacheKey(request);
 
     try {
       const response = await fetch(request);
@@ -122,13 +93,28 @@ self.addEventListener("fetch", event => {
       }
 
       return response;
+
     } catch (error) {
+      const cached = await cache.match(key);
+
+      if (cached) return cached;
+
+      if (request.mode === "navigate") {
+        const fallback = await cache.match(
+          new URL("./index.html", scopeURL).href
+        );
+
+        if (fallback) return fallback;
+      }
+
       return new Response(
-        "Catcraft: this resource has not been cached yet. Open it online once, then retry offline.",
+        "The resource is not in the offline cache. Please open it while online at least once.",
         {
           status: 504,
-          statusText: "Offline resource not cached",
-          headers: { "Content-Type": "text/plain; charset=utf-8" }
+          statusText: "Offline resource unavailable",
+          headers: {
+            "Content-Type": "text/plain; charset=utf-8"
+          }
         }
       );
     }
