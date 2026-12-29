@@ -704,6 +704,7 @@ button,
 <button onclick="noSound()" id="soundBtn" style="position:fixed;top:10px;right:70px;z-index:20000; width: 50px; height: 50px; font-size: 20px;">🔈</button>
   <div style="text-align:center; font-family:monospace; color:#cfe8ff; user-select:none; -webkit-user-select:none; pointer-events:none;">
     <div style="font-size:24px; letter-spacing:6px; margin-top:14px; font-weight:bold;">PAUSED</div>
+    <button id="inviteBtn" onclick="event.stopPropagation(); if(window.catcraftInvite) window.catcraftInvite();" style="position:static;width:auto;height:auto;min-width:180px;padding:12px 20px;margin-top:12px;font-size:16px;font-family:monospace;pointer-events:auto;cursor:pointer;">Invite</button>
     <button id="exitBtn" onclick="event.stopPropagation(); parent.postMessage({type:'catcraft-exit'}, '*');" style="position:static; width:auto; height:auto; min-width:180px; padding:12px 20px; margin-top:24px; font-size:16px; font-family:monospace; pointer-events:auto; cursor:pointer;">Exit to menu</button>
   </div>
 </div>
@@ -720,6 +721,9 @@ button,
 <script src="blocks.js"></script>
 <script src="world.js"></script>
 <script src="chat.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="skins.js"></script>
+<script src="multiplayer.js"></script>
 
 <script>
 if ("serviceWorker" in navigator) {

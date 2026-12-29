@@ -288,7 +288,7 @@
     return out.filter(Boolean);
   }
 
-  window.CatSkins = { getSkin, render, prepare };
+  window.CatSkins = { getSkin, render, prepare, faces, turn, flip };
 
   const nick = document.getElementById("nickBox");
   if (!nick) return;

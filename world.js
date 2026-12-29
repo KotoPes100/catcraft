@@ -1270,6 +1270,7 @@ function giveFishToPlayer() {
 function damageMob(mob, fromX, fromZ) {
   if (!mob || mob.hp === undefined) return false;
 
+  if (window.catcraftMobHit) window.catcraftMobHit(mob.netId);
   mob.hp = Math.max(0, mob.hp - MOB_DAMAGE_PER_HIT);
   mob.timeSinceHit = 0;
   mob.healthBarTimer = MOB_HEALTHBAR_VISIBLE_TIME;
@@ -1407,8 +1408,10 @@ function invalidateMobGroundCacheAt(x, z) {
   mobGroundCache.delete(columnKey + ",cat");
 }
 
+const catcraftDirtyBlocks = new Set();
 function setPlacedBlock(key, type) {
   placedBlocks.set(key, type);
+  catcraftDirtyBlocks.add(key);
   blockSolidityCache.delete(key);
   lightOpaqueCache.delete(key);
 
@@ -2612,6 +2615,7 @@ function updateFox(fox, dt, dtSeconds, playerX, playerZ) {
 }
 
 function updateFoxes(dt, dtSeconds) {
+  if (window.catcraftIsClient) return catcraftSmoothMobs(foxes, dtSeconds);
   const playerX = camera.position.x;
   const playerZ = camera.position.z;
   for (let i = 0, len = foxes.length; i < len; i++) {
@@ -3025,6 +3029,7 @@ if (cat.state === CAT_STATE.SLEEP) {
 }
 
 function updateCats(dt, dtSeconds) {
+  if (window.catcraftIsClient) return catcraftSmoothMobs(cats, dtSeconds);
   const playerX = camera.position.x;
   const playerZ = camera.position.z;
   for (let i = 0, len = cats.length; i < len; i++) {
@@ -3265,6 +3270,7 @@ function updateFish(fish, dt, dtSeconds, playerX, playerZ) {
 }
 
 function updateFishes(dt, dtSeconds) {
+  if (window.catcraftIsClient) return catcraftSmoothMobs(fishes, dtSeconds);
   const playerX = camera.position.x;
   const playerZ = camera.position.z;
   for (let i = 0, len = fishes.length; i < len; i++) {
@@ -5431,8 +5437,183 @@ request.onerror = (event) => {
   console.error("Ошибка открытия IndexedDB", event);
 };
 
+// Multiplayer synchronization API. A peer must finish loading its local save before
+// any network snapshot may be applied. This prevents an uninitialized world from
+// being mistaken for the authoritative world.
+window.catcraftWorldLoaded = false;
+let catcraftNetId = 0;
+const catcraftNetPrefix = Math.random().toString(36).slice(2, 8) + "-";
+const catcraftKnownChests = new Map(), catcraftKnownDrops = new Map();
+let catcraftKnownEnv = "";
+const catcraftEnv = () => JSON.stringify([gameMode, winter.mode, winter.snowMode]);
+const catcraftClock = () => ({time, level:winter.level, intensity:winter.intensity});
+const catcraftBlock = key => [key, placedBlocks.get(key), waterLevels.get(key), persistentLeaves.has(key)];
+const catcraftChestJson = key => JSON.stringify([chests[key], chestCounts[key]]);
+const catcraftDrop = d => ({id:d.id, item:d.item, count:d.count, x:d.x, y:d.y, z:d.z});
+const catcraftMobKinds = () => [["foxes",foxes,spawnFox],["cats",cats,spawnCat],["fishes",fishes,spawnFish]];
+const CATCRAFT_MOB_FIELDS = ["x","y","z","yaw","state","hp","maxHp","chunkKey","curlAmount","climbAmount","climbHeight"];
+
+// Всё, что изменилось локально с прошлого вызова (или null).
+window.catcraftCollectChanges = function () {
+  const out = {};
+  if (catcraftDirtyBlocks.size) {
+    out.blocks = Array.from(catcraftDirtyBlocks, catcraftBlock);
+    catcraftDirtyBlocks.clear();
+  }
+  const changedChests = [];
+  for (const key in chests) {
+    const json = catcraftChestJson(key);
+    if (catcraftKnownChests.get(key) !== json) { catcraftKnownChests.set(key, json); changedChests.push([key, chests[key], chestCounts[key]]); }
+  }
+  for (const key of catcraftKnownChests.keys()) if (!chests[key]) { catcraftKnownChests.delete(key); changedChests.push([key, null]); }
+  if (changedChests.length) out.chests = changedChests;
+  const up = [], del = [], alive = new Set();
+  for (const d of droppedItems) {
+    if (!d.id) d.id = catcraftNetPrefix + (++catcraftNetId);
+    alive.add(d.id);
+    if (catcraftKnownDrops.get(d.id) !== d.count) { catcraftKnownDrops.set(d.id, d.count); up.push(catcraftDrop(d)); }
+  }
+  for (const id of catcraftKnownDrops.keys()) if (!alive.has(id)) { catcraftKnownDrops.delete(id); del.push(id); }
+  if (up.length || del.length) out.drops = {up, del};
+  const env = catcraftEnv();
+  if (env !== catcraftKnownEnv) { catcraftKnownEnv = env; out.env = JSON.parse(env); }
+  return Object.keys(out).length ? out : null;
+};
+
+window.catcraftExportMobs = function () {
+  const out = {};
+  for (const [name, list] of catcraftMobKinds()) out[name] = list.map(m => {
+    if (!m.netId) m.netId = catcraftNetPrefix + (++catcraftNetId);
+    const s = {netId:m.netId};
+    for (const f of CATCRAFT_MOB_FIELDS) if (m[f] !== undefined) s[f] = m[f];
+    return s;
+  });
+  return out;
+};
+
+window.catcraftExportFull = function () {
+  return {full:true, seed, worldId, clock:catcraftClock(), env:JSON.parse(catcraftEnv()), mobs:window.catcraftExportMobs(),
+    blocks:Array.from(placedBlocks.keys(), catcraftBlock),
+    chests:Object.keys(chests).map(k => [k, chests[k], chestCounts[k]]),
+    drops:{up:droppedItems.map(catcraftDrop), del:[]}};
+};
+
+function catcraftApplyBlocks(blocks, full) {
+  const dirtyChunks = new Map();
+  const touch = key => { const [x,,z] = keyToXYZ(key); dirtyChunks.set(Math.floor(x/chunkSize)+","+Math.floor(z/chunkSize), [x,z]); };
+  const forget = key => {
+    solidBlocks.delete(key); waterBlocksGlobal.delete(key); waterLevels.delete(key);
+    treeBlocks.delete(key); persistentLeaves.delete(key); leafDecayQueue.delete(key);
+    for (const t in blockTypeSets) blockTypeSets[t].delete(key);
+  };
+  if (full) {
+    catcraftDirtyBlocks.clear();
+    const incoming = new Set(blocks.map(b => b[0]));
+    for (const key of Array.from(placedBlocks.keys())) if (!incoming.has(key)) {
+      touch(key); forget(key); placedBlocks.delete(key);
+      const [x,,z] = keyToXYZ(key);
+      placedBlocksByChunk.get(Math.floor(x/chunkSize)+","+Math.floor(z/chunkSize))?.delete(key);
+      blockSolidityCache.delete(key); lightOpaqueCache.delete(key);
+    }
+  }
+  for (const [key, type, level, persistent] of blocks) {
+    const same = placedBlocks.get(key) === type && (waterLevels.get(key) ?? null) === (level ?? null);
+    if (same) continue;
+    forget(key);
+    setPlacedBlock(key, type);
+    catcraftDirtyBlocks.delete(key); // это чужое изменение, обратно не шлём
+    if (type === "water") { waterBlocksGlobal.add(key); waterLevels.set(key, level ?? WATER_MAX_SPREAD); }
+    else if (type !== "air") { if (isSolid(type)) solidBlocks.add(key); getBlockTypeSet(type).add(key); }
+    else { bushRipeAt.delete(key); saplingGrowAt.delete(key); }
+    if (persistent) persistentLeaves.add(key);
+    touch(key);
+  }
+  if (!dirtyChunks.size) return;
+  mobGroundCache.clear(); lightCache.clear();
+  for (const [ck, [x,z]] of dirtyChunks) {
+    invalidateLightAround(x, z);
+    if (chunks[ck]) rebuildChunkAtBlock(x, z);
+  }
+}
+
+window.catcraftApplyChanges = function (data) {
+  if (data.clock) { time = data.clock.time; winter.intensity = data.clock.intensity; if (data.clock.level !== winter.level) setSnowLevel(data.clock.level); }
+  if (data.env) {
+    const [mode, winterMode, snowMode] = data.env;
+    if (GAME_MODES.includes(mode) && mode !== gameMode) setGameMode(mode);
+    winter.mode = winterMode; winter.snowMode = snowMode; refreshWinterActive();
+    catcraftKnownEnv = catcraftEnv();
+  }
+  if (data.blocks) catcraftApplyBlocks(data.blocks, data.full);
+  if (data.chests) {
+    if (data.full) for (const k in chests) if (!data.chests.some(c => c[0] === k)) { delete chests[k]; delete chestCounts[k]; catcraftKnownChests.delete(k); }
+    for (const [key, items, counts] of data.chests) {
+      if (!items) {
+        delete chests[key]; delete chestCounts[key]; catcraftKnownChests.delete(key);
+        if (activeChestKey === key) { activeChestKey = null; chestBox.items = []; chestBox.counts = []; closeAllModals(); }
+        continue;
+      }
+      // меняем массивы на месте: открытый сундук держит ссылки на них
+      (chests[key] || (chests[key] = [])).splice(0, Infinity, ...items);
+      (chestCounts[key] || (chestCounts[key] = [])).splice(0, Infinity, ...(counts || []));
+      catcraftKnownChests.set(key, catcraftChestJson(key));
+      if (activeChestKey === key) renderChestInventory(key);
+    }
+  }
+  if (data.drops) {
+    const gone = new Set(data.drops.del);
+    for (let i = droppedItems.length - 1; i >= 0; i--) {
+      const d = droppedItems[i];
+      if (data.full || gone.has(d.id)) { scene.remove(d.mesh); droppedItems.splice(i, 1); catcraftKnownDrops.delete(d.id); }
+    }
+    for (const n of data.drops.up) {
+      let d = droppedItems.find(o => o.id === n.id);
+      if (!d) { spawnDrop(n.item, n.count, n.x, n.y, n.z, 0, 0, 0); d = droppedItems[droppedItems.length-1]; d.id = n.id; }
+      d.count = n.count; catcraftKnownDrops.set(n.id, n.count);
+    }
+  }
+  if (data.mobs) for (const [name, list, spawn] of catcraftMobKinds()) {
+    const incoming = new Map(data.mobs[name].map(m => [m.netId, m]));
+    for (let i = list.length - 1; i >= 0; i--) if (!incoming.has(list[i].netId)) { scene.remove(list[i].mesh); list.splice(i, 1); }
+    const have = new Map(list.map(m => [m.netId, m]));
+    for (const [id, s] of incoming) {
+      const m = have.get(id) || spawn(s.x, s.y, s.z);
+      const hpChanged = m.hp !== s.hp;
+      Object.assign(m, s);
+      if (hpChanged && m.healthBar) { redrawHealthBar(m.healthBar, m.hp / m.maxHp); m.healthBar.visible = true; m.healthBarTimer = MOB_HEALTHBAR_VISIBLE_TIME; }
+    }
+  }
+};
+window.catcraftClock = catcraftClock;
+
+function catcraftSmoothMobs(list, dtSeconds) {
+  const k = Math.min(1, dtSeconds * 12);
+  for (const m of list) {
+    m.mesh.position.x += (m.x - m.mesh.position.x) * k;
+    m.mesh.position.y += (m.y - m.mesh.position.y) * k;
+    m.mesh.position.z += (m.z - m.mesh.position.z) * k;
+    m.mesh.rotation.y = m.yaw || 0;
+  }
+}
+
+window.catcraftHitMob = function (id) {
+  for (const [, list] of catcraftMobKinds()) {
+    const i = list.findIndex(m => m.netId === id);
+    if (i < 0) continue;
+    damageMob(list[i], camera.position.x, camera.position.z);
+    if (list[i].hp <= 0) { scene.remove(list[i].mesh); list.splice(i, 1); }
+  }
+};
+
+function catcraftFinishWorldLoad() {
+  window.catcraftWorldLoaded = true;
+  catcraftDirtyBlocks.clear();
+  window.dispatchEvent(new Event("catcraft-world-loaded"));
+}
+
 function saveGameData(cb) {
-  if (!db) { if (typeof cb === "function") cb(); return; }
+  // гость: мир принадлежит хосту, на это устройство его не пишем
+  if (!db || _worldParams.has("join")) { if (typeof cb === "function") cb(); return; }
 
   const placedBlocksArr = Array.from(placedBlocks.entries());
   const waterLevelsArr = Array.from(waterLevels.entries());
@@ -5532,6 +5713,7 @@ function loadGameData() {
       hotbarCounts[0] = 1;
       selectedItem = hotbarItems[selectedSlot] || "";
       renderHotbar();
+      catcraftFinishWorldLoad();
       return;
     }
 
@@ -5704,6 +5886,7 @@ function loadGameData() {
     }
 
     console.log("Loaded!");
+    catcraftFinishWorldLoad();
   };
 }
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = "catcraft-cache-v2";
+const CACHE_NAME = "catcraft-cache-v9";
 const OLD_CACHE_PREFIX = "catcraft-cache-";
 
 const SHELL_FILES = [
