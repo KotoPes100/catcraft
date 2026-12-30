@@ -14,7 +14,6 @@
   const remotePlayers = new Map();
 
   const sceneRef = () => typeof scene !== "undefined" ? scene : null;
-  // Фигурка с пропорциями скина: голова, туловище, две руки, две ноги (рост 1.8).
   const lambert = color => new THREE.MeshLambertMaterial({color});
   function faceTexture(rows, colors) {
     const c = document.createElement("canvas"); c.width = c.height = 8;
@@ -64,13 +63,11 @@
   const synced = new WeakSet(); // клиенты, уже получившие снимок мира
   let joined = isHost, pending = [], lastState = "", lastMobs = "";
 
-  // Изменения мира не выбрасываем никогда; устаревающие позиции можно пропустить.
   function deliver(c, data) {
     if (!c || !c.open) return;
     const lossy = data.type === "state" || data.type === "mobs";
     if (lossy && c.dataChannel && c.dataChannel.bufferedAmount > 256 * 1024) return;
     try {
-      // Мир шлём строкой: большие массивы библиотека PeerJS может не упаковать.
       c.send(data.type === "changes" ? {type:"changes", json:JSON.stringify(data.data)} : data);
       return true;
     } catch (err) {
@@ -78,14 +75,12 @@
       if (data.type === "changes" && typeof window.chatPrint === "function") window.chatPrint("World sync error: " + err.message);
     }
   }
-  // ---- Скины ----
-  const skins = new Map(); // id игрока -> запись скина
+  const skins = new Map();
   let mySkin = null;
   const mySkinReady = window.CatSkins
     ? window.CatSkins.getSkin().then(s => { mySkin = {data:s.record.data, arms:s.record.arms, geo:s.record.geo}; }).catch(() => {})
     : Promise.resolve();
 
-  // Строит 3D-модель из той же геометрии, что и превью в меню.
   async function wearSkin(avatar, rec) {
     const {faces, turn, flip, prepare} = window.CatSkins;
     const skin = await prepare(rec), {geo} = skin;
@@ -94,7 +89,7 @@
     const solid = new THREE.MeshLambertMaterial({map:tex, side:THREE.DoubleSide});
     const layer = new THREE.MeshLambertMaterial({map:tex, side:THREE.DoubleSide, alphaTest:.1});
     const unit = 1.8 / 32, root = new THREE.Group(), pivots = {}, parts = new Map();
-    root.rotation.y = Math.PI; // лицом туда же, куда смотрит камера (-Z)
+    root.rotation.y = Math.PI;
     root.scale.set(unit, unit, unit);
     const byName = new Map(geo.bones.map(b => [b.name.toLowerCase(), b]));
     const moving = ["head","rightarm","leftarm","rightleg","leftleg"];
@@ -136,7 +131,6 @@
       mesh.raycast = () => {};
       pivots[part.name].add(mesh);
     }
-    // заменяем временную фигурку, табличку с ником оставляем
     for (const child of avatar.children.slice()) if (child.type !== "Sprite") avatar.remove(child);
     avatar.add(root);
     const a = avatar.userData;
@@ -162,7 +156,6 @@
     if (data) sendWorld(data);
   }
   let reloading = false;
-  // ---- Инвентарь гостя: хранится на его устройстве отдельно для каждого мира хоста ----
   let inventoryKey = null;
   const inventory = () => [hotbarItems, hotbarCounts, storageItems, storageCounts];
   function restoreInventory(key) {
@@ -176,7 +169,7 @@
         const [x, y, z, savedYaw, savedPitch] = saved.pos;
         camera.position.set(x, y, z);
         yaw = savedYaw; pitch = savedPitch;
-        resetFall(); // иначе перемещение засчитается как падение
+        resetFall();
       }
       selectedItem = hotbarItems[selectedSlot] || "";
       renderHotbar();
@@ -192,7 +185,7 @@
 
   function applyFromHost(data) {
     if (reloading) return;
-    if (data.full && data.seed !== seed) { // другой рельеф: перезагружаемся с сидом хоста
+    if (data.full && data.seed !== seed) {
       reloading = true; joined = false;
       const url = new URL(location.href);
       url.searchParams.set("seed", data.seed); url.searchParams.set("mode", data.env[0]);
@@ -226,7 +219,7 @@
       } else if (data.type === "changes" && synced.has(conn) && window.catcraftWorldLoaded) {
         flush();
         window.catcraftApplyChanges(data.data);
-        sendWorld(data.data); // и отправителю тоже: порядок хоста главный
+        sendWorld(data.data);
       }
       return;
     }
@@ -234,7 +227,6 @@
     if (data.type === "left") { if (!isHost) { removePlayer(data.peerId); skins.delete(data.peerId); } return; }
     if (data.type === "skin") {
       const id = isHost ? conn.peer : (data.peerId || conn.peer);
-      // только встроенные картинки: чужой скин не должен грузить адреса из сети
       if (!data.rec || !String(data.rec.data).startsWith("data:image/")) return;
       skins.set(id, data.rec); dress(id);
       if (isHost) send({type:"skin", peerId:id, rec:data.rec}, conn);
@@ -273,7 +265,7 @@
     });
     conn.on("error", () => {});
     conn.on("open", () => {
-      lastState = ""; // новый игрок должен увидеть даже стоящих на месте
+      lastState = "";
       mySkinReady.then(() => {
         if (mySkin) deliver(conn, {type:"skin", rec:mySkin});
         if (isHost) for (const [id, rec] of skins) if (id !== conn.peer) deliver(conn, {type:"skin", peerId:id, rec});
@@ -333,7 +325,6 @@
     requestAnimationFrame(animate);
   })(lastFrame);
 
-  // Отправляем только то, что изменилось: 20 раз/с игроки и мир, 10 раз/с мобы.
   let tick = 0;
   setInterval(() => {
     if (!peer || !peer.open) return;
@@ -348,7 +339,6 @@
     if (!isHost || !window.catcraftWorldLoaded || !connections.size) return;
     if (tick % 2 === 0) {
       const mobs = window.catcraftExportMobs(), json = JSON.stringify(mobs);
-      // раз в секунду повторяем, чтобы новые игроки не ждали изменений
       if (json !== lastMobs || tick % 20 === 0) { lastMobs = json; for (const c of connections) if (synced.has(c)) deliver(c, {type:"mobs", data:{mobs}}); }
     }
     if (tick % 20 === 0) sendWorld({clock:window.catcraftClock()});
