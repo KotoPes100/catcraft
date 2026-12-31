@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
    
 <style>
-*{ -webkit-tap-highlight-color: transparent; color: #003; text-align: center;}
+*{ -webkit-tap-highlight-color: transparent; color: #003; text-align: center; user-select: none; }
 body{margin:0;overflow:hidden;background:#87ceeb; color: #003;}
 #container{position:absolute;width:100vw;height:100vh;}
 button{
@@ -27,6 +27,7 @@ bottom:20px;
 #upBtn{left:110px;bottom:90px;}
 #downBtn{left:110px;}
 #jumpBtn{right:65px;bottom:110px;}
+#sneakBtn{right:145px;bottom:110px;}
 #btnC{right:100px;bottom:180px;}
 #btnB {
   right: 30px; 
@@ -209,6 +210,7 @@ top:40px;
     font-size: 22px !important;
   }
 #jumpBtn { right: 45px !important; bottom: 65px !important; width: 55px !important; height: 55px !important; font-size: 26px !important; }
+#sneakBtn { right: 105px !important; bottom: 65px !important; width: 50px !important; height: 50px !important; font-size: 22px !important; }
 #btnC { right: 70px !important; bottom: 120px !important; width: 50px !important; height: 50px !important; font-size: 22px !important; }
 #btnB { right: 20px !important; bottom: 120px !important; width: 50px !important; height: 50px !important; font-size: 22px !important; }
 
@@ -639,6 +641,7 @@ button,
   <div id="stick"></div>
 </div>
 <button id="jumpBtn">⬆</button>
+<button id="sneakBtn">⇩</button>
 <button id="btnC">⚔</button>
 <button id="btnB">⛏</button>
 <div id="plus">⊹</div>

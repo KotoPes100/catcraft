@@ -8,12 +8,13 @@ const Blocks = (() => {
   const DIRS = ["px", "nx", "pz", "nz"];
 
   const stairsName = (base, dir) => (base === "planks" ? "stairs_" : "stairs_" + base + "_") + dir;
-  const hasVariants = (def) => ["stairs", "door", "window", "bed"].includes(def?.model);
+  const hasVariants = (def) => ["stairs", "door", "window", "bed", "slab"].includes(def?.model);
   const variants = new Map();
   for (const [id, d] of entries) {
     if (!hasVariants(d)) continue;
     for (const dir of DIRS) {
       if (d.model === "stairs") variants.set(stairsName(d.base, dir), { item: id, dir });
+      else if (d.model === "slab") for (const half of ["bottom", "top"]) variants.set(`${id}_${half}`, { item: id, half });
       else if (d.model === "window") variants.set(`${id}_${dir}`, { item: id, dir, half: "full" });
       else if (d.model === "bed") for (const half of ["foot", "head"]) variants.set(`${id}_${dir}_${half}`, { item: id, dir, half });
       else for (const open of [false, true]) for (const half of ["bottom", "top"]) {
@@ -39,7 +40,7 @@ const Blocks = (() => {
     if (!cache.has(type)) {
       const v = variants.get(type), def = defs[v.item];
       cache.set(type, geometries[def.model][v.half].map((part) => ({
-        block: def[part.material], // какой блок даёт материал части
+        block: def[part.material],
         boxes: part.boxes.map((box) => rotate(box, v.dir, v.open))
       })));
     }
@@ -77,6 +78,13 @@ const Blocks = (() => {
       g.fillRect(2, 7, 2, 8); g.fillRect(12, 7, 2, 8); g.fillRect(1, 6, 14, 1);
       g.fillStyle = "rgba(255,255,255,0.18)";
       g.fillRect(1, 4, 14, 1);
+    },
+    slab(g, draw, def) {
+      g.beginPath(); g.rect(1, 8, 14, 7); g.clip();
+      if (def.base === "glass") { g.fillStyle = "rgba(170,215,255,0.35)"; g.fillRect(0, 0, 16, 16); }
+      draw(); g.restore();
+      g.fillStyle = "rgba(0,0,0,0.22)"; g.fillRect(1, 13, 14, 2);
+      g.fillStyle = "rgba(255,255,255,0.18)"; g.fillRect(1, 8, 14, 1);
     },
     stairs(g, draw, def) {
       g.beginPath(); g.rect(1, 8, 14, 7); g.rect(8, 2, 7, 6); g.clip();

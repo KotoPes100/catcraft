@@ -794,7 +794,6 @@ float snowHash(vec2 p) {
       float perTexel = snowHash(floor(c2 * 16.0));
       snowCover = step(perTexel * 0.55 + perBlock * 0.45, snowLevel * ${LEAF_SNOW_MAX.toFixed(2)});
     } else if (vSnowUp > 0.5) {
-      // верхняя грань: снег «прорастает» отдельными пикселями, пока не закроет всё
       float perBlock = snowHash(floor(vSnowPos.xz));
       float perTexel = snowHash(floor(vSnowPos.xz * 16.0));
       float t = perTexel * 0.55 + perBlock * 0.45;
@@ -2172,7 +2171,7 @@ function snowOpenAbove(x, y, z) {
   const covers = Blocks.entries.filter(([, d]) => d.blocksSnowfall).map(([id]) => getBlockTypeSet(id));
   for (let yy = y + 1; yy <= y + 8; yy++) {
     const k = blockKey(x, yy, z);
-    if (covers.some((set) => set.has(k)) || waterBlocksGlobal.has(k)) return false;
+    if (covers.some((set) => set.has(k)) || waterBlocksGlobal.has(k) || Blocks.get(placedBlocks.get(k))?.model === "slab") return false;
   }
   return true;
 }
@@ -3528,7 +3527,7 @@ function updateChunks() {
   }
 }
 
-const controls = { forward: false, back: false, left: false, right: false, jump: false };
+const controls = { forward: false, back: false, left: false, right: false, jump: false, sneak: false };
 
 let joyX = 0; 
 let joyY = 0;
@@ -3542,6 +3541,7 @@ function bindBtn(id, key) {
 }
 
 bindBtn("jumpBtn", "jump");
+bindBtn("sneakBtn", "sneak");
 let yaw = 0;
 let pitch = 0;
 
@@ -4030,9 +4030,9 @@ function placeBlock() {
         return;
     }
 
-    const newX = hit.object.userData.thin ? x + Math.round(normal.x) : Math.floor(point.x + normal.x * 0.5);
-    const newY = hit.object.userData.thin ? y + Math.round(normal.y) : Math.floor(point.y + normal.y * 0.5);
-    const newZ = hit.object.userData.thin ? z + Math.round(normal.z) : Math.floor(point.z + normal.z * 0.5);
+    let newX = hit.object.userData.thin ? x + Math.round(normal.x) : Math.floor(point.x + normal.x * 0.5);
+    let newY = hit.object.userData.thin ? y + Math.round(normal.y) : Math.floor(point.y + normal.y * 0.5);
+    let newZ = hit.object.userData.thin ? z + Math.round(normal.z) : Math.floor(point.z + normal.z * 0.5);
 
     const fish = findFishNear(newX, newY, newZ);
     if (fish) {
@@ -4062,8 +4062,19 @@ function placeBlock() {
         if (isBlockSolid(newX, newY, newZ) || !isBlockSolid(newX, newY - 1, newZ)) return;
     }
 
+    const isSlab = itemDef.model === "slab";
+    const sameSlab = (k) => isSlab && Blocks.variant(placedBlocks.get(k))?.item === selectedItem;
+    let slabMerge = false;
+    if (sameSlab(key) && normal.y * (Blocks.variant(placedBlocks.get(key)).half === "bottom" ? 1 : -1) > 0.5) {
+        [newX, newY, newZ] = [x, y, z];
+        slabMerge = true;
+    } else if (sameSlab(blockKey(newX, newY, newZ))) {
+        slabMerge = true;
+    }
+    const slabHalf = normal.y < -0.5 || (normal.y < 0.5 && point.y - Math.floor(point.y) > 0.5) ? "top" : "bottom";
+
     const newKey = blockKey(newX, newY, newZ);
-    if (Blocks.isThin(placedBlocks.get(newKey))) return;
+    if (!slabMerge && Blocks.isThin(placedBlocks.get(newKey))) return;
     const isDoor = itemDef.model === "door";
     const upperKey = blockKey(newX, newY + 1, newZ);
     if (isDoor) {
@@ -4083,7 +4094,9 @@ function placeBlock() {
 
     playBlockSound('place');
 
-    const placedType = itemDef.model === "stairs"
+    const placedType = isSlab
+      ? (slabMerge ? itemDef.base : `${selectedItem}_${slabHalf}`)
+      : itemDef.model === "stairs"
       ? Blocks.stairsName(itemDef.base, stairsDirFromCamera())
       : isDoor ? `${selectedItem}_${stairsDirFromCamera()}_closed_bottom`
       : isBed ? `${selectedItem}_${bedDir}_foot`
@@ -4460,13 +4473,12 @@ function updateBerries(dtSeconds) {
   for (const [, [bx, bz]] of dirty) rebuildChunkAtBlock(bx, bz);
 }
 
-// ---------- Распад листвы ----------
-const LEAF_SUPPORT_DISTANCE = 4;   // на сколько блоков листва «держится» за ствол
-const LEAF_DECAY_DELAY = 1.5;      // пауза после срубания, сек
-const LEAF_DECAY_INTERVAL = 0.4;   // как часто осыпается листва, сек
-const LEAF_DECAY_BATCH = 2;        // сколько блоков за раз
+const LEAF_SUPPORT_DISTANCE = 4;
+const LEAF_DECAY_DELAY = 1.5;
+const LEAF_DECAY_INTERVAL = 0.4;
+const LEAF_DECAY_BATCH = 2;
 const leafDecayQueue = new Set();
-const persistentLeaves = new Set(); // листва, поставленная игроком, не распадается
+const persistentLeaves = new Set();
 let leafDecayTimer = 0;
 const NEIGHBORS_6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -4479,7 +4491,6 @@ function treePartAt(x, y, z) {
   return null;
 }
 
-// Ствол держит крону, только если он (через другие брёвна) стоит на чём-то твёрдом
 function isLogGrounded(x, y, z) {
   const queue = [[x, y, z]], seen = new Set([blockKey(x, y, z)]);
   for (let i = 0; i < queue.length && i < 64; i++) {
@@ -4511,7 +4522,6 @@ function isLeafSupported(x, y, z) {
   return false;
 }
 
-// После срубания бревна обходим связанную крону и ставим в очередь листву без опоры
 function scheduleLeafDecay(x, y, z) {
   const queue = [[x, y, z]], seen = new Set([blockKey(x, y, z)]);
   for (let i = 0; i < queue.length; i++) {
@@ -4538,7 +4548,6 @@ function decayLeaf(key, x, y, z) {
   treeBlocks.delete(key);
   for (const t in blockTypeSets) blockTypeSets[t].delete(key);
   invalidateLightAround(x, z);
-  // крона может заходить в соседний чанк, а её меш принадлежит чанку ствола
   for (const dx of [-2, 0, 2]) for (const dz of [-2, 0, 2]) markChunkDirtyAt(x + dx, z + dz);
 }
 
@@ -4553,7 +4562,6 @@ function updateLeafDecay(dtSeconds) {
   while (left > 0 && keys.length) {
     const [key] = keys.splice(Math.floor(Math.random() * keys.length), 1);
     const [x, y, z] = key.split(",").map(Number);
-    // ждём, пока прогрузится вся окрестность, иначе ствол можно «не увидеть»
     if ([-6, 6].some((dx) => [-6, 6].some((dz) => !getChunk(x + dx, z + dz)))) continue;
     leafDecayQueue.delete(key);
     if (treePartAt(x, y, z) !== "leaves" || persistentLeaves.has(key) || isLeafSupported(x, y, z)) continue;
@@ -4620,6 +4628,27 @@ function breakBlockAt(x, y, z, hintType) {
     scareCatsAt(x + 0.5, y, z + 0.5);
 }
 
+function getPlayerGroundBelow(x, y, z) {
+  const half = player.width / 2;
+  const inset = half * 0.9;
+  const samples = [
+    [0, 0],
+    [-inset, -inset], [-inset, inset],
+    [inset, -inset], [inset, inset],
+    [-inset, 0], [inset, 0], [0, -inset], [0, inset]
+  ];
+  let highest = minHeight;
+  for (const [ox, oz] of samples) {
+    const sx = x + ox;
+    const sz = z + oz;
+    const bx = Math.floor(sx);
+    const bz = Math.floor(sz);
+    const support = getGroundBelow(bx, y, bz, sx - bx, sz - bz);
+    if (support > highest) highest = support;
+  }
+  return highest;
+}
+
 function getGroundBelow(x, y, z, fx = 0.5, fz = 0.5) {
   const surface = getHeight(x, z);
 
@@ -4632,6 +4661,7 @@ function getGroundBelow(x, y, z, fx = 0.5, fz = 0.5) {
     if (placed && isSolid(placed)) {
       if (isStairsType(placed)) return by + stairTopHeight(placed, fx, fz);
       if (Blocks.isThin(placed)) {
+        if (Blocks.get(placed).model === "slab" && Blocks.variant(placed).half === "top" && by + 0.5 > y) continue;
         const top = thinTopHeight(placed, fx, fz);
         if (top < 0) continue;
         return by + top;
@@ -4784,7 +4814,7 @@ function togglePause(force) {
   if (gamePaused) {
     stopBreaking();
     if (document.exitPointerLock) document.exitPointerLock();
-    controls.forward = controls.back = controls.left = controls.right = controls.jump = false;
+    controls.forward = controls.back = controls.left = controls.right = controls.jump = controls.sneak = false;
     if (typeof resetJoystick === "function") resetJoystick();
   } else {
     if (typeof clock !== "undefined" && clock.getDelta) clock.getDelta();
@@ -4803,11 +4833,17 @@ document.getElementById("pauseOverlay").addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+  if (e.key === "Shift") { controls.sneak = true; e.preventDefault(); }
   if (e.key === "p" || e.key === "P") {
     e.preventDefault();
     togglePause();
   }
 });
+
+document.addEventListener("keyup", (e) => {
+  if (e.key === "Shift") controls.sneak = false;
+});
+window.addEventListener("blur", () => { controls.sneak = false; });
 
 function isPlayerUnderwater() {
   return waterBlocksGlobal.has(blockKey(
@@ -5017,13 +5053,11 @@ function spawnBlockDrops(type,x,y,z,key){
     if(it&&count>0)spawnDrop(it,count,x+.5,y+.6,z+.5,(Math.random()-.5)*1.5,2,(Math.random()-.5)*1.5);
   }
 }
-const DROP_RADIUS=.14, DROP_RISE_SPEED=6, PICKUP_DELAY=1; // секунды до подбора
-// верх блока в клетке cy или ниже (ближайшая опора под точкой)
+const DROP_RADIUS=.14, DROP_RISE_SPEED=6, PICKUP_DELAY=1;
 function dropGround(x,cy,z){const bx=Math.floor(x),bz=Math.floor(z);return getGroundBelow(bx,cy,bz,x-bx,z-bz);}
 function dropInside(x,y,z){return y<dropGround(x,Math.floor(y),z);}
 
 function moveDrop(d,dt){
-  // поверх предмета построили: поднимаем его до первой свободной клетки
   if(dropInside(d.x,d.y,d.z)){
     let free=Math.floor(d.y);
     while(dropGround(d.x,free,d.z)>free)free++;
@@ -5033,14 +5067,13 @@ function moveDrop(d,dt){
   }
   d.vy-=9.8*dt;
   const nx=d.x+d.vx*dt, nz=d.z+d.vz*dt;
-  if(dropInside(nx,d.y,nz)){d.vx=d.vz=0;}else{d.x=nx;d.z=nz;} // стена
+  if(dropInside(nx,d.y,nz)){d.vx=d.vz=0;}else{d.x=nx;d.z=nz;}
   d.vx*=.98;
   d.vz*=.98;
 
-  // опору ищем от самого предмета вниз, а не от поверхности мира
   const ground=dropGround(d.x,Math.floor(d.y-DROP_RADIUS),d.z);
   let y=d.y+d.vy*dt;
-  if(d.vy>0&&dropInside(d.x,y+DROP_RADIUS,d.z)){y=d.y;d.vy=0;} // потолок
+  if(d.vy>0&&dropInside(d.x,y+DROP_RADIUS,d.z)){y=d.y;d.vy=0;}
   if(y-DROP_RADIUS<=ground){
     y=ground+DROP_RADIUS;
     if(d.vy<0)d.vy=0;
@@ -5215,7 +5248,7 @@ function animate() {
   const isMoving = dirX !== 0 || dirZ !== 0;
 
   const inWater = isPlayerUnderwater();
-  const moveSpeed = inWater ? 0.055 : 0.08;
+  const moveSpeed = inWater ? 0.055 : (controls.sneak ? 0.028 : 0.08);
 
   let nx = camera.position.x + dirX * moveSpeed * dt;
   let nz = camera.position.z + dirZ * moveSpeed * dt;
@@ -5241,13 +5274,11 @@ function animate() {
 
   const groundX = Math.floor(camera.position.x);
   const groundZ = Math.floor(camera.position.z);
-  const ground = getGroundBelow(
-    groundX,
+  const ground = getPlayerGroundBelow(
+    camera.position.x,
     camera.position.y,
-    groundZ,
-    camera.position.x - groundX,
-    camera.position.z - groundZ
-  ) + 1.65;
+    camera.position.z
+  ) + (controls.sneak ? 1.25 : 1.65);
 
   if (inWater) {
     if (controls.jump) {
@@ -5271,7 +5302,7 @@ function animate() {
   if (velocityY > 0) {
     if (!canMove3D(camera.position.x, nextY, camera.position.z)) {
       velocityY = 0;
-      nextY = Math.floor(nextY + 0.15) - 0.2;
+      nextY = Math.max(Math.floor(nextY + 0.15) - 0.2, camera.position.y);
     }
   }
 
@@ -5437,9 +5468,6 @@ request.onerror = (event) => {
   console.error("Ошибка открытия IndexedDB", event);
 };
 
-// Multiplayer synchronization API. A peer must finish loading its local save before
-// any network snapshot may be applied. This prevents an uninitialized world from
-// being mistaken for the authoritative world.
 window.catcraftWorldLoaded = false;
 let catcraftNetId = 0;
 const catcraftNetPrefix = Math.random().toString(36).slice(2, 8) + "-";
@@ -5453,7 +5481,6 @@ const catcraftDrop = d => ({id:d.id, item:d.item, count:d.count, x:d.x, y:d.y, z
 const catcraftMobKinds = () => [["foxes",foxes,spawnFox],["cats",cats,spawnCat],["fishes",fishes,spawnFish]];
 const CATCRAFT_MOB_FIELDS = ["x","y","z","yaw","state","hp","maxHp","chunkKey","curlAmount","climbAmount","climbHeight"];
 
-// Всё, что изменилось локально с прошлого вызова (или null).
 window.catcraftCollectChanges = function () {
   const out = {};
   if (catcraftDirtyBlocks.size) {
@@ -5521,7 +5548,7 @@ function catcraftApplyBlocks(blocks, full) {
     if (same) continue;
     forget(key);
     setPlacedBlock(key, type);
-    catcraftDirtyBlocks.delete(key); // это чужое изменение, обратно не шлём
+    catcraftDirtyBlocks.delete(key);
     if (type === "water") { waterBlocksGlobal.add(key); waterLevels.set(key, level ?? WATER_MAX_SPREAD); }
     else if (type !== "air") { if (isSolid(type)) solidBlocks.add(key); getBlockTypeSet(type).add(key); }
     else { bushRipeAt.delete(key); saplingGrowAt.delete(key); }
@@ -5553,7 +5580,6 @@ window.catcraftApplyChanges = function (data) {
         if (activeChestKey === key) { activeChestKey = null; chestBox.items = []; chestBox.counts = []; closeAllModals(); }
         continue;
       }
-      // меняем массивы на месте: открытый сундук держит ссылки на них
       (chests[key] || (chests[key] = [])).splice(0, Infinity, ...items);
       (chestCounts[key] || (chestCounts[key] = [])).splice(0, Infinity, ...(counts || []));
       catcraftKnownChests.set(key, catcraftChestJson(key));
@@ -5612,7 +5638,6 @@ function catcraftFinishWorldLoad() {
 }
 
 function saveGameData(cb) {
-  // гость: мир принадлежит хосту, на это устройство его не пишем
   if (!db || _worldParams.has("join")) { if (typeof cb === "function") cb(); return; }
 
   const placedBlocksArr = Array.from(placedBlocks.entries());

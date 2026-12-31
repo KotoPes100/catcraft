@@ -203,7 +203,7 @@ button, input, select, #panel, .world, #csBox {
   </div>
 </div>
 
-<button style="position: fixed; right: -80px; bottom: -10px; scale: 30%; width: 300px; z-index: 1;">v.2.0.0</button>
+<button style="position: fixed; right: -80px; bottom: -10px; scale: 30%; width: 300px; z-index: 1;">v.2.0.2.7</button>
 
 <script>
 (function () {
@@ -597,7 +597,7 @@ function exportWorld(id) {
       if (/^https?:/i.test(value)) {
         const u = new URL(value);
         peerId = u.searchParams.get("join") || "";
-        params = u.searchParams; // сид и режим берём из вставленной ссылки
+        params = u.searchParams;
       }
     } catch (_) {}
     if (!/^[a-zA-Z0-9_-]{3,100}$/.test(peerId)) {
