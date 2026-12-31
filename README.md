@@ -76,7 +76,7 @@ Screenshots and gameplay previews will be added here as the project develops.
 
 ## 🗺️ Development Roadmap
 
-Catcraft is an ongoing project. Version 2.0.0 is an early foundation, not the final vision.
+Catcraft is an ongoing project. Version 2.0.2.7 is an early foundation, not the final vision.
 
 Possible future improvements include:
 
@@ -94,7 +94,7 @@ This roadmap is subject to change as development continues.
 
 ## 📦 Version
 
-**Current Version:** `2.0.0`
+**Current Version:** `2.0.2.7`
 
 ## ❤️ About This Project
 
