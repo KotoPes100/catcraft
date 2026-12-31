@@ -4,28 +4,30 @@
   const joinId = params.get("join");
   const nick = params.get("playerN") || "Player";
 
+  // Заглушка для гостя: висит, пока хост не прислал мир.
   const netScreen = joinId ? makeNetScreen() : null;
   function makeNetScreen() {
     const el = document.createElement("div");
     el.id = "netScreen";
     el.setAttribute("role", "status");
-    el.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;font-family:monospace;background:#87ceeb url("wallpaper-winter.jpg") center/cover;';
-    el.innerHTML = '<div style="font:bold 42px \'Times New Roman\';letter-spacing:8px">CATCRAFT</div>' +
-      '<div style="font-size:15px;max-width:320px"></div>' +
-      '<div style="font-size:18px">=^•~•^=</div>' +
-      '<button style="position:static;width:auto;height:auto;min-width:180px;padding:12px 20px;font:16px monospace;cursor:pointer">Exit to menu</button>';
+    el.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;padding:10px;font-family:monospace;background:#87ceeb url("wallpaper-winter.jpg") center/cover;';
+    el.innerHTML = '<div style="width:min(420px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:16px;padding:24px 16px;background:rgba(0,50,100,.75);border:1.5px solid deepskyblue;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)">' +
+      '<div style="color:#dff7ff;font:bold 42px \'Times New Roman\';letter-spacing:8px">CATCRAFT</div>' +
+      '<div style="color:#dff7ff;font-size:15px;max-width:320px"></div>' +
+      '<div style="color:#dff7ff;font-size:18px">=^•~•^=</div>' +
+      '<button style="color:#dff7ff;position:static;width:auto;height:auto;min-width:180px;padding:12px 20px;font:16px monospace;cursor:pointer">Exit to menu</button></div>';
     el.querySelector("button").onclick = () => parent.postMessage({type:"catcraft-exit"}, "*");
-    el.children[2].animate([{opacity:1}, {opacity:.25}, {opacity:1}], {duration:1600, iterations:Infinity});
+    el.firstChild.children[2].animate([{opacity:1}, {opacity:.25}, {opacity:1}], {duration:1600, iterations:Infinity});
     document.body.appendChild(el);
     return el;
   }
   let netTimer = 0;
   function netStatus(text, failed) {
     if (!netScreen || !netScreen.isConnected) return;
-    netScreen.children[1].textContent = text;
+    netScreen.firstChild.children[1].textContent = text;
     if (failed) {
       clearTimeout(netTimer);
-      netScreen.children[2].style.display = "none";
+      netScreen.firstChild.children[2].style.display = "none";
     }
   }
   function netDone() {
@@ -69,7 +71,7 @@
     const head = pivot(0, 24);
     const face = faceTexture(["hhhhhhhh","hhhhhhhh","hssssssh","ssssssss","swbssbws","sssnnsss","ssmssmss","ssmmmmss"],
       {h:"#3b2414", s:"#c68e6a", w:"#ffffff", b:"#41328f", n:"#8a5a44", m:"#5a3525"});
-    box(head, 8, 8, 8, [hair, hair, hair, skin, hair, face], 0, 4, 0);
+    box(head, 8, 8, 8, [hair, hair, hair, skin, hair, face], 0, 4, 0); // лицо на стороне -Z
     const limbs = [];
     for (const side of [-1, 1]) {
       const arm = pivot(side*6, 23);
@@ -92,7 +94,7 @@
   }
 
   window.catcraftIsClient = !isHost;
-  const synced = new WeakSet();
+  const synced = new WeakSet(); // клиенты, уже получившие снимок мира
   let joined = isHost, pending = [], lastState = "", lastMobs = "";
 
   function deliver(c, data) {
