@@ -3,8 +3,7 @@
   const params = new URLSearchParams(location.search);
   const joinId = params.get("join");
   const nick = params.get("playerN") || "Player";
-
-  // Заглушка для гостя: висит, пока хост не прислал мир.
+  
   const netScreen = joinId ? makeNetScreen() : null;
   function makeNetScreen() {
     const el = document.createElement("div");
@@ -12,10 +11,10 @@
     el.setAttribute("role", "status");
     el.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;align-items:center;justify-content:center;padding:10px;font-family:monospace;background:#87ceeb url("wallpaper-winter.jpg") center/cover;';
     el.innerHTML = '<div style="width:min(420px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:16px;padding:24px 16px;background:rgba(0,50,100,.75);border:1.5px solid deepskyblue;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)">' +
-      '<div style="color:#dff7ff;font:bold 42px \'Times New Roman\';letter-spacing:8px">CATCRAFT</div>' +
+      '<div style="font:bold 42px \'Times New Roman\';letter-spacing:8px">CATCRAFT</div>' +
       '<div style="color:#dff7ff;font-size:15px;max-width:320px"></div>' +
       '<div style="color:#dff7ff;font-size:18px">=^•~•^=</div>' +
-      '<button style="color:#dff7ff;position:static;width:auto;height:auto;min-width:180px;padding:12px 20px;font:16px monospace;cursor:pointer">Exit to menu</button></div>';
+      '<button style="position:static;width:auto;height:auto;min-width:180px;padding:12px 20px;font:16px monospace;cursor:pointer">Exit to menu</button></div>';
     el.querySelector("button").onclick = () => parent.postMessage({type:"catcraft-exit"}, "*");
     el.firstChild.children[2].animate([{opacity:1}, {opacity:.25}, {opacity:1}], {duration:1600, iterations:Infinity});
     document.body.appendChild(el);
