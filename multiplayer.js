@@ -3,10 +3,42 @@
   const params = new URLSearchParams(location.search);
   const joinId = params.get("join");
   const nick = params.get("playerN") || "Player";
+
+  const netScreen = joinId ? makeNetScreen() : null;
+  function makeNetScreen() {
+    const el = document.createElement("div");
+    el.id = "netScreen";
+    el.setAttribute("role", "status");
+    el.style.cssText = 'position:fixed;inset:0;z-index:99998;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;font-family:monospace;background:#87ceeb url("wallpaper-winter.jpg") center/cover;';
+    el.innerHTML = '<div style="font:bold 42px \'Times New Roman\';letter-spacing:8px">CATCRAFT</div>' +
+      '<div style="font-size:15px;max-width:320px"></div>' +
+      '<div style="font-size:18px">=^•~•^=</div>' +
+      '<button style="position:static;width:auto;height:auto;min-width:180px;padding:12px 20px;font:16px monospace;cursor:pointer">Exit to menu</button>';
+    el.querySelector("button").onclick = () => parent.postMessage({type:"catcraft-exit"}, "*");
+    el.children[2].animate([{opacity:1}, {opacity:.25}, {opacity:1}], {duration:1600, iterations:Infinity});
+    document.body.appendChild(el);
+    return el;
+  }
+  let netTimer = 0;
+  function netStatus(text, failed) {
+    if (!netScreen || !netScreen.isConnected) return;
+    netScreen.children[1].textContent = text;
+    if (failed) {
+      clearTimeout(netTimer);
+      netScreen.children[2].style.display = "none";
+    }
+  }
+  function netDone() {
+    clearTimeout(netTimer);
+    if (netScreen) netScreen.remove();
+  }
+  netStatus("Connecting to server...");
+
   if (!window.Peer) {
-    if (joinId) setTimeout(() => alert("Multiplayer library could not load. Check your internet connection."), 1200);
+    netStatus("Multiplayer library could not load. Check your internet connection.", true);
     return;
   }
+  if (netScreen) netTimer = setTimeout(() => netStatus("This is taking longer than usual. You can keep waiting or exit."), 20000);
 
   let peer = null, hostConn = null;
   const isHost = !joinId;
@@ -37,7 +69,7 @@
     const head = pivot(0, 24);
     const face = faceTexture(["hhhhhhhh","hhhhhhhh","hssssssh","ssssssss","swbssbws","sssnnsss","ssmssmss","ssmmmmss"],
       {h:"#3b2414", s:"#c68e6a", w:"#ffffff", b:"#41328f", n:"#8a5a44", m:"#5a3525"});
-    box(head, 8, 8, 8, [hair, hair, hair, skin, hair, face], 0, 4, 0); // лицо на стороне -Z
+    box(head, 8, 8, 8, [hair, hair, hair, skin, hair, face], 0, 4, 0);
     const limbs = [];
     for (const side of [-1, 1]) {
       const arm = pivot(side*6, 23);
@@ -60,7 +92,7 @@
   }
 
   window.catcraftIsClient = !isHost;
-  const synced = new WeakSet(); // клиенты, уже получившие снимок мира
+  const synced = new WeakSet();
   let joined = isHost, pending = [], lastState = "", lastMobs = "";
 
   function deliver(c, data) {
@@ -194,7 +226,7 @@
       return;
     }
     window.catcraftApplyChanges(data);
-    if (data.full) { if (!inventoryKey) restoreInventory("catcraft-inv:" + data.worldId + ":" + data.seed); joined = true; if (typeof window.chatPrint === "function") window.chatPrint("World synchronized with host."); }
+    if (data.full) { if (!inventoryKey) restoreInventory("catcraft-inv:" + data.worldId + ":" + data.seed); joined = true; netDone(); if (typeof window.chatPrint === "function") window.chatPrint("World synchronized with host."); }
   }
   window.addEventListener("catcraft-world-loaded", () => { pending.splice(0).forEach(applyFromHost); });
   window.catcraftMobHit = id => { if (!isHost) sendToHost({type:"mob-hit", id}); };
@@ -287,18 +319,23 @@
     if (isHost) {
       if (typeof window.chatPrint === "function") window.chatPrint("Multiplayer ready. Press Invite to share your link.");
     } else {
+      netStatus("Looking for the host...");
       hostConn = peer.connect(joinId, {reliable:true});
       addConnection(hostConn);
       hostConn.on("open", () => {
+        netStatus("Connected. Loading the host's world...");
         if (typeof window.chatPrint === "function") window.chatPrint("Connected. Waiting for host world...");
       });
+      hostConn.on("close", () => netStatus("The host closed the connection.", true));
       hostConn.on("error", () => {
+        netStatus("Could not connect to host.", true);
         if (typeof window.chatPrint === "function") window.chatPrint("Could not connect to host.");
       });
     }
   });
   peer.on("connection", conn => { if (isHost) addConnection(conn); });
   peer.on("error", err => {
+    netStatus(err.type === "peer-unavailable" ? "Host not found. Ask your friend for a new invite link." : "Could not connect: " + (err.type || "connection error"), true);
     if (typeof window.chatPrint === "function") window.chatPrint("Multiplayer: " + (err.type || "connection error"));
   });
 
